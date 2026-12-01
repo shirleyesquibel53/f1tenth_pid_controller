@@ -156,18 +156,19 @@ pip3 install numpy scipy matplotlib pillow pyyaml --user
 
 ## 🚀 Installation
 
-1. Clone this repository into the `src/` folder of your ROS 2 workspace (or use symlinks, as
-   was done during development):
+1. Clone this repository (it contains both ROS 2 packages) and link them into the `src/`
+   folder of your ROS 2 workspace:
 
    ```bash
+   cd ~
+   git clone https://github.com/shirleyesquibel53/f1tenth_pid_controller.git
    cd ~/autodrive_ws/src
-   git clone https://github.com/shirleyandrea052004-sketch/f1tenth-dijkstra-global-planner.git
-   ln -s ~/f1tenth-dijkstra-global-planner/src/f1tenth_global_planner f1tenth_global_planner
-   ln -s ~/f1tenth-dijkstra-global-planner/src/f1tenth_pid_controller f1tenth_pid_controller
+   ln -s ~/f1tenth_pid_controller/src/f1tenth_global_planner f1tenth_global_planner
+   ln -s ~/f1tenth_pid_controller/src/f1tenth_pid_controller f1tenth_pid_controller
    ```
 
-   *(Alternative without symlinks: copy `f1tenth-dijkstra-global-planner/src/f1tenth_global_planner`
-   and `f1tenth-dijkstra-global-planner/src/f1tenth_pid_controller` directly into `~/autodrive_ws/src/`).*
+   *(Alternative without symlinks: copy `f1tenth_pid_controller/src/f1tenth_global_planner`
+   and `f1tenth_pid_controller/src/f1tenth_pid_controller` directly into `~/autodrive_ws/src/`).*
 
 2. Build both packages:
 
@@ -272,7 +273,7 @@ ros2 launch f1tenth_global_planner demo_launch.py
 ```
 Wait for the log to confirm the CSV export:
 ```
-[path_smoother_node]: Smoothed waypoints exported to: /home/<user>/f1tenth-dijkstra-global-planner/waypoints/smoothed_path.csv
+[path_smoother_node]: Smoothed waypoints exported to: /home/<user>/f1tenth_pid_controller/waypoints/smoothed_path.csv
 ```
 Then **stop this launch with `Ctrl+C`**: it is no longer needed for driving.
 
@@ -686,7 +687,7 @@ repository as evidence:
 The nodes automatically resolve **where to write** the CSV, in this order:
 
 1. The `F1TENTH_WAYPOINTS_DIR` environment variable, if defined.
-2. `~/f1tenth-dijkstra-global-planner/waypoints/` — the repository folder, so that the
+2. `~/f1tenth_pid_controller/waypoints/` — the repository folder, so that the
    CSV is versioned together with the code that generates it.
 3. `<colcon workspace root>/waypoints/`, if the previous one does not exist.
 4. `~/f1tenth_waypoints/` as a last resort.
@@ -694,13 +695,13 @@ The nodes automatically resolve **where to write** the CSV, in this order:
 Before the first run it is a good idea to create the destination folder:
 
 ```bash
-mkdir -p ~/f1tenth-dijkstra-global-planner/waypoints
+mkdir -p ~/f1tenth_pid_controller/waypoints
 ```
 
 Check in the `path_smoother_node` log that the path is the expected one:
 
 ```
-[path_smoother_node]: Smoothed waypoints exported to: /home/<user>/f1tenth-dijkstra-global-planner/waypoints/smoothed_path.csv
+[path_smoother_node]: Smoothed waypoints exported to: /home/<user>/f1tenth_pid_controller/waypoints/smoothed_path.csv
 ```
 
 To force a different location:

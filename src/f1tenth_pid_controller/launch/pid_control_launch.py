@@ -12,8 +12,8 @@ def _default_waypoints_dir():
 
     Resolution order:
       1. F1TENTH_WAYPOINTS_DIR, if defined (allows forcing the path).
-      2. ~/f1tenth-dijkstra-global-planner/waypoints — the planner's
-         repository folder, so that the CSV is versioned
+      2. ~/f1tenth_pid_controller/waypoints — this
+         repository's folder, so that the CSV is versioned
          together with the code that generates it.
       3. <colcon workspace root>/waypoints, if the previous one does not exist.
       4. ~/f1tenth_waypoints as a last resort.
@@ -22,7 +22,7 @@ def _default_waypoints_dir():
     if env_dir:
         return env_dir
 
-    repo_dir = os.path.expanduser('~/f1tenth-dijkstra-global-planner/waypoints')
+    repo_dir = os.path.expanduser('~/f1tenth_pid_controller/waypoints')
     if os.path.isdir(os.path.dirname(repo_dir)):
         return repo_dir
 
