@@ -2,40 +2,40 @@
 """
 pid_controller_node.py
 -----------------------
-Nodo ROS 2 que implementa un controlador de seguimiento de trayectoria
-(path tracking) para el vehículo F1TENTH dentro del simulador AutoDRIVE.
+ROS 2 node implementing a trajectory tracking (path tracking) controller
+for the F1TENTH vehicle in the AutoDRIVE simulator.
 
-Ley de dirección: Pure Pursuit (geométrico) con limitador de slew rate.
-Ley de velocidad: feedforward + PID correctivo sobre la velocidad estimada.
+Steering law: Pure Pursuit (geometric) with a slew-rate limiter.
+Speed law: feedforward + corrective PID on the estimated speed.
 
-NOTAS DE LA REVISIÓN (basada en telemetría real de pista)
----------------------------------------------------------
-El problema que impedía completar una vuelta NO era el ajuste de ganancias,
-sino un lazo de realimentación roto en la estimación de velocidad:
+REVISION NOTES (based on real track telemetry)
+----------------------------------------------
+The problem that prevented completing a lap was NOT gain tuning,
+but a broken feedback loop in the speed estimation:
 
-  1. El detector de teletransporte usaba un umbral FIJO de 2.0 m. Como /ips
-     publica a ~1.4 Hz (0.7 s entre muestras), un auto a 3 m/s recorre 2.1 m
-     entre muestras -> se clasificaba como "teletransporte" -> se forzaba
-     v_est = 0.0. Con v_est=0 el PID de velocidad veía un error enorme y
-     saturaba el throttle en 1.0, lo que aceleraba más el auto, lo que
-     agrandaba los saltos, lo que producía más falsos teletransportes...
-     Círculo vicioso: el auto llegó a 4.3 m/s con v_target=1.85 m/s.
-     -> Corregido: el umbral ahora escala con el tiempo transcurrido.
+  1. The teleportation detector used a FIXED 2.0 m threshold. Since /ips
+     publishes at ~1.4 Hz (0.7 s between samples), a car at 3 m/s travels 2.1 m
+     between samples -> it was classified as "teleportation" -> v_est = 0.0
+     was forced. With v_est=0 the speed PID saw a huge error and
+     saturated the throttle at 1.0, which sped the car up further, which
+     enlarged the jumps, which produced more false teleportations...
+     Vicious circle: the car reached 4.3 m/s with v_target=1.85 m/s.
+     -> Fixed: the threshold now scales with elapsed time.
 
-  2. El lazo corría a 20 Hz pero la pose sólo se actualiza a ~1.4 Hz, así
-     que el PID integraba ~14 veces el MISMO error viejo (windup puro).
-     Por eso el throttle subía 0.05 -> 0.60 -> 1.00 con el auto detenido.
-     -> Corregido: el PID sólo se actualiza cuando llega una pose nueva.
+  2. The loop ran at 20 Hz but the pose only updates at ~1.4 Hz, so
+     the PID integrated the SAME old error ~14 times (pure windup).
+     That is why the throttle rose 0.05 -> 0.60 -> 1.00 with the car stopped.
+     -> Fixed: the PID is only updated when a new pose arrives.
 
-  3. Sin feedforward, todo el esfuerzo de throttle salía del término
-     integral, que es justamente el más lento y el que más windup sufre.
-     -> Corregido: throttle_feedforward_per_mps aporta el punto de
-        operación y el PID sólo corrige la diferencia.
+  3. Without feedforward, all the throttle effort came from the integral
+     term, which is precisely the slowest one and the one most prone to windup.
+     -> Fixed: throttle_feedforward_per_mps provides the operating
+        point and the PID only corrects the difference.
 
-  4. Tras un corte de TF el auto sigue moviéndose "a ciegas" y al volver
-     la pose el heading podía diferir >1 rad, provocando un latigazo de
-     dirección a máxima autoridad.
-     -> Corregido: recuperación suave (reset de PIDs + rebúsqueda de índice).
+  4. After a TF outage the car keeps moving "blindly", and when the pose
+     returns the heading could differ by >1 rad, causing a full-authority
+     steering whip.
+     -> Fixed: smooth recovery (PID reset + index re-search).
 """
 
 import csv
@@ -107,10 +107,10 @@ class PID:
         if self.output_limit is not None:
             clamped = max(-self.output_limit, min(self.output_limit, output))
             saturated = clamped != output
-            # Anti-windup: si ya estamos saturados Y el error sigue empujando
-            # en la misma dirección, NO confirmes el integral tentativo (evita
-            # que siga creciendo mientras el output no puede hacer nada más,
-            # lo cual causaría overshoot al liberarse la saturación).
+            # Anti-windup: if we are already saturated AND the error keeps pushing
+            # in the same direction, do NOT commit the tentative integral (this
+            # prevents it from growing while the output cannot do anything more,
+            # which would cause overshoot once the saturation is released).
             if not (saturated and (error > 0) == (output > 0)):
                 self._integral = tentative_integral
             output = clamped
@@ -137,33 +137,33 @@ class PIDControllerNode(Node):
         self.declare_parameter('steering_topic', '/autodrive/f1tenth_1/steering_command')
         self.declare_parameter('throttle_topic', '/autodrive/f1tenth_1/throttle_command')
 
-        # 10 Hz en vez de 20: con /ips a ~1.4 Hz, correr a 20 Hz sólo
-        # re-procesa datos viejos y consume CPU que agrava el lag del sim.
+        # 10 Hz instead of 20: with /ips at ~1.4 Hz, running at 20 Hz only
+        # re-processes old data and uses CPU that worsens the sim lag.
         self.declare_parameter('control_frequency', 10.0)
         self.declare_parameter('max_tf_age_sec', 1.5)
 
-        # Descriptores para rqt_reconfigure
+        # Descriptors for rqt_reconfigure
         kp_desc = ParameterDescriptor(
-            description='Ganancia Proporcional',
+            description='Proportional gain',
             floating_point_range=[FloatingPointRange(from_value=0.0, to_value=5.0, step=0.05)]
         )
         self.declare_parameter('kp_steer', 0.85, kp_desc)
         self.declare_parameter('ki_steer', 0.00)
 
         kd_desc = ParameterDescriptor(
-            description='Ganancia Derivativa (Amortiguador)',
+            description='Derivative gain (damper)',
             floating_point_range=[FloatingPointRange(from_value=0.0, to_value=1.0, step=0.01)]
         )
         self.declare_parameter('kd_steer', 0.15, kd_desc)
 
         k_cte_desc = ParameterDescriptor(
-            description='Fuerza de correccion lateral',
+            description='Lateral correction strength',
             floating_point_range=[FloatingPointRange(from_value=0.0, to_value=3.0, step=0.1)]
         )
         self.declare_parameter('k_cte', 0.8, k_cte_desc)
 
         k_cte_curve_desc = ParameterDescriptor(
-            description='Refuerzo de k_cte proporcional a la curvatura local (0 = desactivado)',
+            description='k_cte boost proportional to local curvature (0 = disabled)',
             floating_point_range=[FloatingPointRange(from_value=0.0, to_value=2.0, step=0.01)]
         )
         self.declare_parameter('k_cte_curve_gain', 0.0, k_cte_curve_desc)
@@ -171,121 +171,121 @@ class PIDControllerNode(Node):
         self.declare_parameter('heading_weight_min', 0.3)
 
         eps_desc = ParameterDescriptor(
-            description='Suavizado de arranque',
+            description='Start-up smoothing',
             floating_point_range=[FloatingPointRange(from_value=0.1, to_value=5.0, step=0.1)]
         )
         self.declare_parameter('speed_epsilon', 1.2, eps_desc)
 
-        # Bajado de 3.0 -> 2.0: limita el latigazo de dirección cuando la
-        # pose vuelve después de un corte de TF con heading muy divergente.
+        # Lowered from 3.0 -> 2.0: limits the steering whip when the
+        # pose returns after a TF outage with a strongly diverging heading.
         self.declare_parameter('max_steering_rate', 2.0)
         self.declare_parameter('max_throttle_rate', 0.5)
         self.declare_parameter('cross_track_sign', 1.0)
         self.declare_parameter('steering_sign', -1.0)
 
-        # Telemetria por ciclo (idx, e_y, v_est, thr...). Util para depurar,
-        # pero satura la consola en carrera: con debug_logging=false solo se
-        # imprimen las vueltas completadas y los avisos de seguridad.
+        # Per-cycle telemetry (idx, e_y, v_est, thr...). Useful for debugging,
+        # but it floods the console during a race: with debug_logging=false only
+        # completed laps and safety warnings are printed.
         self.declare_parameter('debug_logging', False)
         self.declare_parameter('debug_period', 1.0)
 
-        # Ganancias de velocidad recalibradas: con feedforward activo, el PID
-        # ya no tiene que generar el punto de operación completo, sólo
-        # corregir la diferencia -> ganancias mucho más suaves y ki mínimo
-        # (el windup del integral era la causa del throttle clavado en 1.0).
+        # Recalibrated speed gains: with feedforward active, the PID
+        # no longer has to generate the whole operating point, only
+        # correct the difference -> much softer gains and minimal ki
+        # (integral windup was the cause of the throttle stuck at 1.0).
         self.declare_parameter('kp_speed', 0.25)
         self.declare_parameter('ki_speed', 0.02)
         self.declare_parameter('kd_speed', 0.02)
 
-        # Feedforward de throttle: cuánto throttle hace falta por cada m/s
-        # deseado. El valor inicial (0.23) venía de medir throttle=1.0 -> 4.3
-        # m/s durante una corrida con el estimador de velocidad roto, así que
-        # estaba inflado. Con telemetría limpia: thr~0.22 sostenía ~1.4 m/s
-        # en recta, o sea ~0.157. Con 0.23 el auto iba ~50% por encima del
-        # objetivo en las rectas y llegaba pasado de vueltas a la curva
-        # siguiente, que es lo que producía el serpenteo.
+        # Throttle feedforward: how much throttle is needed per desired
+        # m/s. The initial value (0.23) came from measuring throttle=1.0 -> 4.3
+        # m/s during a run with the broken speed estimator, so it
+        # was inflated. With clean telemetry: thr~0.22 sustained ~1.4 m/s
+        # on a straight, i.e. ~0.157. With 0.23 the car ran ~50% above the
+        # target on straights and arrived too fast at the next curve,
+        # which is what produced the weaving.
         self.declare_parameter('throttle_feedforward_per_mps', 0.16)
 
         self.declare_parameter('max_steering_angle_rad', 0.5236)
-        # TECHO DE SEGURIDAD. Aunque la estimación de velocidad vuelva a
-        # fallar, el auto no puede superar ~1.9 m/s con este límite, lo que
-        # deja margen para recuperar el control en vez de salir de pista.
+        # SAFETY CEILING. Even if the speed estimate fails again,
+        # the car cannot exceed ~1.9 m/s with this limit, which
+        # leaves room to regain control instead of leaving the track.
         self.declare_parameter('max_throttle', 0.45)
         self.declare_parameter('min_throttle', 0.0)
 
-        # Ley de dirección: Pure Pursuit apunta a un punto más adelante en
-        # la ruta en vez de mezclar heading_error + término lateral (Stanley).
-        # Es mucho más robusto en curvas cerradas a baja velocidad, porque
-        # no depende de que heading y cross-track "coincidan en signo" —
-        # siempre gira hacia donde está el punto objetivo, sin importar la
-        # orientación instantánea del auto.
+        # Steering law: Pure Pursuit aims at a point further ahead on
+        # the path instead of mixing heading_error + lateral term (Stanley).
+        # It is much more robust in tight curves at low speed, because
+        # it does not depend on heading and cross-track "having the same sign" —
+        # it always steers towards the target point, regardless of the
+        # car's instantaneous orientation.
         self.declare_parameter('use_pure_pursuit', True)
         self.declare_parameter('wheelbase_m', 0.33)
-        # Lookahead subido de 0.7 -> 1.3 m. Con /ips a ~1.4Hz el retardo de
-        # la pose (~0.7s) hace que a 1.3 m/s el auto avance ~0.9 m entre
-        # actualizaciones: un lookahead de 0.7 m era MENOR que el propio
-        # retardo, así que el auto apuntaba a un punto que ya había pasado
-        # -> sobreviraje y oscilación. Un lookahead más largo suaviza la
-        # respuesta y da margen al retardo.
+        # Lookahead raised from 0.7 -> 1.3 m. With /ips at ~1.4Hz the pose
+        # delay (~0.7s) means that at 1.3 m/s the car moves ~0.9 m between
+        # updates: a 0.7 m lookahead was SMALLER than the delay
+        # itself, so the car aimed at a point it had already passed
+        # -> oversteer and oscillation. A longer lookahead smooths the
+        # response and leaves margin for the delay.
         self.declare_parameter('min_lookahead_m', 1.3)
         self.declare_parameter('lookahead_speed_gain', 1.0)
 
-        # Compensación de latencia (dead reckoning). En vez de controlar
-        # sobre la última pose conocida (hasta 0.7s vieja), se proyecta la
-        # posición y el rumbo hacia adelante usando el modelo de bicicleta
-        # con la velocidad estimada y el último comando de dirección. Esto
-        # ataca la causa raíz del retardo en vez de solo suavizar la
-        # respuesta.
+        # Latency compensation (dead reckoning). Instead of controlling
+        # on the last known pose (up to 0.7s old), the position and
+        # heading are projected forward using the bicycle model
+        # with the estimated speed and the last steering command. This
+        # tackles the root cause of the delay instead of just smoothing the
+        # response.
         self.declare_parameter('latency_compensation', True)
         self.declare_parameter('max_prediction_sec', 0.8)
 
-        # Ventana del promedio de velocidad. Con /ips a ~1.4Hz, 5 muestras
-        # abarcaban ~3.5s de historia: v_est quedaba muy por detrás de la
-        # velocidad real (reportaba 0.43 m/s cuando el auto iba a 1.36 m/s),
-        # y como el lookahead se calcula a partir de v_est, eso producía un
-        # lookahead demasiado corto justo cuando más falta hacía.
+        # Speed averaging window. With /ips at ~1.4Hz, 5 samples
+        # covered ~3.5s of history: v_est lagged far behind the
+        # actual speed (it reported 0.43 m/s when the car was at 1.36 m/s),
+        # and since the lookahead is computed from v_est, that produced a
+        # lookahead that was too short exactly when it was needed most.
         self.declare_parameter('speed_history_len', 8)
-        # Ventana temporal (s) sobre la que se promedia la velocidad. Debe
-        # cubrir varias muestras de /ips (~1.4 Hz) para que la irregularidad
-        # de llegada no se traduzca en ruido de velocidad.
+        # Time window (s) over which the speed is averaged. It must
+        # cover several /ips samples (~1.4 Hz) so that irregular
+        # arrival does not translate into speed noise.
         self.declare_parameter('speed_window_sec', 1.5)
 
-        # ---- Cierre de la trayectoria en bucle continuo ----
-        # La ruta generada por Dijkstra es un arreglo ABIERTO: termina en el
-        # goal, que está al otro lado de la pared virtual y a ~1.3 m del
-        # punto de inicio, con un salto de rumbo de ~52°. Al llegar al final
-        # el controlador se quedaba sin puntos hacia adelante y perdía el
-        # control. Aquí la ruta se cierra sobre sí misma:
-        #   1. Se recortan los últimos puntos que se desvían hacia el goal
-        #      (son un artefacto de dónde quedó el goal, no parte de la pista).
-        #   2. Se inserta un puente Hermite que respeta las tangentes de
-        #      ambos extremos, remuestreado al mismo espaciado que la ruta.
-        #   3. Todos los índices pasan a circular con módulo n.
+        # ---- Closing the trajectory into a continuous loop ----
+        # The path generated by Dijkstra is an OPEN array: it ends at the
+        # goal, which is on the other side of the virtual wall and ~1.3 m from
+        # the start point, with a heading jump of ~52°. When reaching the end
+        # the controller ran out of points ahead and lost
+        # control. Here the path is closed onto itself:
+        #   1. The last points that deviate towards the goal are trimmed
+        #      (they are an artifact of where the goal ended up, not part of the track).
+        #   2. A Hermite bridge that respects the tangents at both ends is
+        #      inserted, resampled at the same spacing as the path.
+        #   3. All indices wrap around modulo n.
         self.declare_parameter('loop_path', True)
-        # Modo de empalme entre el final de la ruta y el inicio:
-        #   "straight" -> línea recta. En la pista real no existe la pared
-        #                 virtual (solo se dibujó en la imagen del mapa para
-        #                 forzar a Dijkstra a rodear el circuito), la pista
-        #                 es ancha y el auto gira lo suficiente, así que la
-        #                 unión directa es válida y más predecible.
-        #   "hermite"  -> spline cúbico que respeta las tangentes de ambos
-        #                 extremos. Empalme sin quiebres de rumbo, útil si
-        #                 el hueco es grande o los rumbos muy distintos.
+        # Bridge mode between the end of the path and the start:
+        #   "straight" -> straight line. On the real track the virtual wall
+        #                 does not exist (it was only drawn on the map image to
+        #                 force Dijkstra around the circuit), the track
+        #                 is wide and the car turns sharply enough, so the
+        #                 direct joint is valid and more predictable.
+        #   "hermite"  -> cubic spline that respects the tangents at both
+        #                 ends. Bridge without heading kinks, useful if
+        #                 the gap is large or the headings very different.
         self.declare_parameter('loop_bridge_mode', 'straight')
-        # Máximo de puntos de cola que se pueden recortar buscando un empalme
-        # físicamente realizable.
+        # Maximum number of tail points that may be trimmed while looking for a
+        # physically feasible bridge.
         self.declare_parameter('loop_max_trim', 12)
-        # Margen de seguridad sobre el radio de giro mínimo del vehículo.
+        # Safety margin over the vehicle's minimum turning radius.
         self.declare_parameter('loop_curvature_margin', 0.8)
-        # Quiebre de rumbo máximo tolerado en las uniones del empalme.
-        # 0.44 rad = 25 grados: por encima de eso el vehículo llega al
-        # empalme con el morro claramente desalineado y corrige a tirones
-        # (zigzagueo al cerrar la vuelta).
+        # Maximum heading kink tolerated at the bridge joints.
+        # 0.44 rad = 25 degrees: above that the vehicle reaches the
+        # bridge with its nose clearly misaligned and corrects jerkily
+        # (zigzagging when closing the lap).
         self.declare_parameter('loop_max_kink_rad', 0.44)
 
-        # Perfil de velocidad conservador para la Prueba 1 (10 vueltas sin
-        # colisión). Para la Prueba 2 (vuelta rápida) subir base_speed
-        # gradualmente y verificar que v_est siga a la velocidad real.
+        # Conservative speed profile for Test 1 (10 laps without
+        # collision). For Test 2 (fast lap) raise base_speed
+        # gradually and check that v_est follows the actual speed.
         self.declare_parameter('base_speed', 1.0)
         self.declare_parameter('min_speed', 0.4)
         self.declare_parameter('curvature_gain', 9.0)
@@ -300,12 +300,12 @@ class PIDControllerNode(Node):
         self.declare_parameter('max_plausible_speed', 6.0)  # m/s
         self.declare_parameter('stall_timeout', 3.0)
 
-        # Cuánto tiempo puede pasar desde la última pose REAL para que el
-        # ciclo actual se considere "fresco" y pueda alimentar los PIDs.
-        # Debe ser del orden del período del lazo, no del de /ips.
+        # How much time may pass since the last REAL pose for the
+        # current cycle to be considered "fresh" and allowed to feed the PIDs.
+        # It must be on the order of the loop period, not the /ips period.
         self.declare_parameter('pose_fresh_window_sec', 0.05)
 
-        # Lectura de parámetros
+        # Read parameters
         self.path_source = self.get_parameter('path_source').value
         self.path_csv = self.get_parameter('path_csv').value
         self.path_topic = self.get_parameter('path_topic').value
@@ -385,8 +385,8 @@ class PIDControllerNode(Node):
             ki=float(self.get_parameter('ki_speed').value),
             kd=float(self.get_parameter('kd_speed').value),
             integral_limit=1.0,
-            # El PID sólo aporta la CORRECCIÓN sobre el feedforward, así que
-            # su salida se limita a una fracción del rango total.
+            # The PID only provides the CORRECTION on top of the feedforward, so
+            # its output is limited to a fraction of the total range.
             output_limit=self.max_throttle,
         )
 
@@ -400,10 +400,10 @@ class PIDControllerNode(Node):
         self._last_real_update_time = None
         self._last_time = None
         self._speed_estimate = 0.0
-        # Historial de poses (t, x, y) para el cálculo de velocidad.
+        # Pose history (t, x, y) for the speed computation.
         self._pose_history = deque(maxlen=max(2, self.speed_history_len))
 
-        # Estado para el lazo de velocidad con datos intermitentes
+        # State for the speed loop with intermittent data
         self._last_pid_correction = 0.0
         self._recovering_from_stale = False
         self._pose_is_fresh = False
@@ -427,12 +427,12 @@ class PIDControllerNode(Node):
                 self._close_path_loop()
             if self.path_ready:
                 self.get_logger().info(
-                    f'Trayectoria cargada desde CSV: {len(self.path_xy)} puntos '
+                    f'Trajectory loaded from CSV: {len(self.path_xy)} points '
                     f'({self.path_csv})')
             else:
                 self.get_logger().error(
-                    f'NO se pudo cargar la trayectoria desde {self.path_csv}. '
-                    f'El auto no se moverá. Regenera el CSV con el planificador global.')
+                    f'Could NOT load the trajectory from {self.path_csv}. '
+                    f'The car will not move. Regenerate the CSV with the global planner.')
         else:
             qos = QoSProfile(
                 depth=1,
@@ -468,7 +468,7 @@ class PIDControllerNode(Node):
             elif name == 'throttle_feedforward_per_mps':
                 self.throttle_ff_per_mps = value
 
-            # --- Control lateral ---
+            # --- Lateral control ---
             elif name == 'k_cte':
                 self.k_cte = value
             elif name == 'k_cte_curve_gain':
@@ -486,7 +486,7 @@ class PIDControllerNode(Node):
             elif name == 'max_steering_rate':
                 self.max_steering_rate = value
 
-            # --- Velocidad objetivo / curvatura ---
+            # --- Target speed / curvature ---
             elif name == 'base_speed':
                 self.base_speed = value
             elif name == 'min_speed':
@@ -602,17 +602,17 @@ class PIDControllerNode(Node):
         return yaw
 
     def _close_path_loop(self):
-        """Convierte la ruta abierta (inicio -> goal) en un circuito cerrado.
+        """Turn the open path (start -> goal) into a closed circuit.
 
-        El planificador global entrega un arreglo que termina en el goal.
-        Como el goal está al otro lado de la pared virtual, queda a ~1.3 m
-        del punto de inicio y con un salto de rumbo grande: al llegar ahí el
-        controlador se quedaba sin puntos hacia adelante y perdía el control.
+        The global planner delivers an array that ends at the goal.
+        Since the goal is on the other side of the virtual wall, it lies ~1.3 m
+        from the start point with a large heading jump: on reaching it the
+        controller ran out of points ahead and lost control.
 
-        Los últimos puntos suelen desviarse para "alcanzar" el goal y no son
-        parte de la línea de carrera; se prueban distintos recortes de cola y
-        se elige el primero cuyo empalme sea físicamente realizable por el
-        vehículo (curvatura por debajo de su radio de giro mínimo).
+        The last points usually deviate to "reach" the goal and are not
+        part of the racing line; different tail trims are tried and
+        the first one whose bridge is physically feasible for the
+        vehicle (curvature below its minimum turning radius) is chosen.
         """
         n = len(self.path_xy)
         if n < 5:
@@ -628,7 +628,7 @@ class PIDControllerNode(Node):
         x1, y1 = self.path_xy[0]
         yaw1 = self.path_yaw[0]
 
-        # Curvatura máxima que el vehículo puede seguir, con margen.
+        # Maximum curvature the vehicle can follow, with margin.
         r_min = self.wheelbase_m / max(1e-6, math.tan(self.max_steering_angle_rad))
         max_kappa = (1.0 / r_min) * self.loop_curvature_margin
 
@@ -644,11 +644,11 @@ class PIDControllerNode(Node):
             samples = self._bridge_samples(x0, y0, yaw0, x1, y1, yaw1, gap)
             kappa = self._max_discrete_curvature(samples)
 
-            # La curvatura interna del puente NO basta como criterio: una
-            # recta tiene curvatura 0 por definición, pero puede unirse a la
-            # ruta con un quiebre de rumbo brusco en los extremos. Ese
-            # quiebre es justamente lo que hace zigzaguear al vehículo al
-            # cerrar la vuelta, así que se mide y se penaliza aquí.
+            # The internal curvature of the bridge is NOT enough as a criterion: a
+            # straight line has zero curvature by definition, but it can join the
+            # path with a sharp heading kink at the ends. That
+            # kink is exactly what makes the vehicle zigzag when
+            # closing the lap, so it is measured and penalized here.
             entry_kink = abs(normalize_angle(
                 math.atan2(samples[1][1] - samples[0][1],
                            samples[1][0] - samples[0][0]) - yaw0))
@@ -664,12 +664,12 @@ class PIDControllerNode(Node):
                                 max_kink)
                 continue
 
-            # No basta con que el PUENTE sea seguible: hay que comprobar que
-            # la cola que se CONSERVA también lo sea. El planificador puede
-            # dejar un giro más cerrado que el radio mínimo del vehículo en
-            # los últimos puntos (los que se curvan para alcanzar el goal),
-            # y conservarlos significaría pedirle al auto algo que no puede
-            # hacer, justo en la zona de meta.
+            # It is not enough for the BRIDGE to be followable: the tail that
+            # is KEPT must be followable too. The planner may
+            # leave a turn tighter than the vehicle's minimum radius in
+            # the last points (the ones that curve to reach the goal),
+            # and keeping them would mean asking the car for something it cannot
+            # do, right in the finish zone.
             tail_kappa = self._max_curvature_between(max(0, i - 30), i)
             if tail_kappa > max_kappa:
                 if fallback is None or max_kink < fallback[6]:
@@ -680,27 +680,27 @@ class PIDControllerNode(Node):
             break
 
         if best is None and fallback is not None:
-            # Ningún recorte deja una cola limpia dentro de loop_max_trim.
-            # Se usa el mejor empalme disponible y se avisa, porque el
-            # problema está en la ruta generada, no en el cierre.
+            # No trim leaves a clean tail within loop_max_trim.
+            # The best available bridge is used and a warning is issued, because the
+            # problem lies in the generated path, not in the closing.
             best = fallback
             self.get_logger().warn(
-                f'Empalme no ideal: curvatura de cola {fallback[5]:.2f} 1/m '
-                f'(límite {max_kappa:.2f}), quiebre de unión '
-                f'{math.degrees(fallback[6]):.0f}° (límite '
-                f'{math.degrees(self.loop_max_kink_rad):.0f}°). Se usa el mejor '
-                f'disponible; considera loop_bridge_mode:="hermite".')
+                f'Non-ideal bridge: tail curvature {fallback[5]:.2f} 1/m '
+                f'(limit {max_kappa:.2f}), joint kink '
+                f'{math.degrees(fallback[6]):.0f}° (limit '
+                f'{math.degrees(self.loop_max_kink_rad):.0f}°). Using the best '
+                f'available; consider loop_bridge_mode:="hermite".')
 
         if best is None:
             self.get_logger().warn(
-                'No se encontró un empalme viable para cerrar el bucle; la ruta '
-                'queda abierta. Revisa la posición del goal o sube loop_max_trim.')
+                'No feasible bridge found to close the loop; the path '
+                'stays open. Check the goal position or increase loop_max_trim.')
             return
 
         trim, i, samples, kappa, gap, tail_kappa, max_kink = best
 
-        # Remuestrear el puente al mismo espaciado que el resto de la ruta,
-        # excluyendo los extremos (ya existen como path[i] y path[0]).
+        # Resample the bridge at the same spacing as the rest of the path,
+        # excluding the endpoints (they already exist as path[i] and path[0]).
         bridge = self._resample_by_arclength(samples, spacing)
 
         new_xy = self.path_xy[:i + 1] + bridge
@@ -711,23 +711,23 @@ class PIDControllerNode(Node):
         self.path_is_loop = True
 
         self.get_logger().info(
-            f'Bucle cerrado: {trim} punto(s) de cola recortados, '
-            f'{len(bridge)} punto(s) de empalme insertados sobre un hueco de '
-            f'{gap:.2f} m en modo "{self.loop_bridge_mode}" '
-            f'(curvatura empalme {kappa:.2f} 1/m, cola {tail_kappa:.2f} 1/m, '
-            f'quiebre unión {math.degrees(max_kink):.0f}°). '
-            f'Ruta final: {len(self.path_xy)} puntos.')
+            f'Loop closed: {trim} tail point(s) trimmed, '
+            f'{len(bridge)} bridge point(s) inserted over a gap of '
+            f'{gap:.2f} m in "{self.loop_bridge_mode}" mode '
+            f'(bridge curvature {kappa:.2f} 1/m, tail {tail_kappa:.2f} 1/m, '
+            f'joint kink {math.degrees(max_kink):.0f}°). '
+            f'Final path: {len(self.path_xy)} points.')
 
     def _max_curvature_between(self, i0, i1, window_m=0.5):
-        """Curvatura máxima sostenida entre dos índices del arreglo actual.
+        """Maximum sustained curvature between two indices of the current array.
 
-        Se mide el cambio de rumbo sobre una ventana de ~window_m metros de
-        arco en vez de entre puntos consecutivos. Un pico aislado de un solo
-        punto (típico de un "kink" que deja el suavizador al forzar el paso
-        exacto por el goal) no representa algo que el vehículo deba seguir:
-        Pure Pursuit lo promedia dentro de su lookahead. Lo que sí importa
-        es una curvatura sostenida a lo largo de varios decímetros, que es
-        lo que este cálculo detecta.
+        The heading change is measured over a window of ~window_m meters of
+        arc instead of between consecutive points. An isolated single-point
+        spike (typical of a "kink" left by the smoother when forced to pass
+        exactly through the goal) is not something the vehicle has to follow:
+        Pure Pursuit averages it within its lookahead. What does matter
+        is curvature sustained over several decimeters, which is
+        what this computation detects.
         """
         max_kappa = 0.0
         i0 = max(0, i0)
@@ -746,12 +746,12 @@ class PIDControllerNode(Node):
         return max_kappa
 
     def _bridge_samples(self, x0, y0, yaw0, x1, y1, yaw1, scale, n_samples=200):
-        """Genera el empalme según loop_bridge_mode.
+        """Generate the bridge according to loop_bridge_mode.
 
-        En modo "straight" el empalme es la unión directa. Los quiebres de
-        rumbo en los extremos los absorbe Pure Pursuit dentro de su
-        lookahead, así que no hace falta forzar continuidad de tangente si
-        el hueco es corto y la pista ancha.
+        In "straight" mode the bridge is the direct joint. Heading kinks
+        at the ends are absorbed by Pure Pursuit within its
+        lookahead, so there is no need to force tangent continuity if
+        the gap is short and the track wide.
         """
         if self.loop_bridge_mode == 'straight':
             return [(x0 + (x1 - x0) * k / n_samples,
@@ -761,8 +761,8 @@ class PIDControllerNode(Node):
 
     @staticmethod
     def _hermite_samples(x0, y0, yaw0, x1, y1, yaw1, scale, n_samples=200):
-        """Spline cúbico de Hermite entre dos poses, respetando las tangentes.
-        Garantiza continuidad de rumbo en ambos empalmes (C1)."""
+        """Cubic Hermite spline between two poses, respecting the tangents.
+        Guarantees heading continuity at both joints (C1)."""
         mx0, my0 = math.cos(yaw0) * scale, math.sin(yaw0) * scale
         mx1, my1 = math.cos(yaw1) * scale, math.sin(yaw1) * scale
         out = []
@@ -794,8 +794,8 @@ class PIDControllerNode(Node):
 
     @staticmethod
     def _resample_by_arclength(samples, spacing):
-        """Remuestrea una polilínea densa a un espaciado uniforme,
-        excluyendo el primer y el último punto (que ya existen en la ruta)."""
+        """Resample a dense polyline at uniform spacing,
+        excluding the first and last points (which already exist in the path)."""
         out = []
         acc = 0.0
         for k in range(1, len(samples)):
@@ -805,8 +805,8 @@ class PIDControllerNode(Node):
             if acc >= spacing:
                 out.append(samples[k])
                 acc = 0.0
-        # El último punto del puente coincide con path[0]; se descarta para
-        # no duplicarlo al cerrar el módulo.
+        # The last point of the bridge coincides with path[0]; it is dropped so
+        # it is not duplicated when wrapping around the modulo.
         if out and math.hypot(out[-1][0] - samples[-1][0],
                               out[-1][1] - samples[-1][1]) < spacing * 0.5:
             out.pop()
@@ -821,8 +821,8 @@ class PIDControllerNode(Node):
         hit_edge = False
 
         if self.path_is_loop:
-            # En bucle la ventana circula: el punto más cercano puede estar
-            # "antes" del índice 0 (es decir, al final del arreglo).
+            # In loop mode the window wraps around: the nearest point may be
+            # "before" index 0 (i.e. at the end of the array).
             for off in range(-window, window + 1):
                 i = (self._nearest_idx_hint + off) % n
                 px, py = self.path_xy[i]
@@ -855,10 +855,10 @@ class PIDControllerNode(Node):
         return best_idx, math.sqrt(best_dist)
 
     def _find_lookahead_point(self, idx, lookahead_dist):
-        """Primer punto de la ruta, buscando hacia adelante desde `idx`,
-        cuya distancia en línea recta a `idx` sea >= lookahead_dist.
-        En modo bucle la búsqueda da la vuelta por el índice 0, así que
-        el controlador nunca se queda sin puntos hacia adelante."""
+        """First point of the path, searching forward from `idx`,
+        whose straight-line distance to `idx` is >= lookahead_dist.
+        In loop mode the search wraps around through index 0, so
+        the controller never runs out of points ahead."""
         n = len(self.path_xy)
         x0, y0 = self.path_xy[idx]
 
@@ -902,13 +902,13 @@ class PIDControllerNode(Node):
         return abs(dyaw) / ds
 
     def _max_curvature_ahead(self, idx, lookahead_m):
-        """Curvatura máxima entre `idx` y `idx` + lookahead_m (en metros),
-        muestreada con la misma ventana local que `_estimate_curvature`.
-        A diferencia de usar un único par de puntos muy separados (que se
-        vuelve inestable si el tramo invierte de dirección, como en una
-        horquilla cerrada), esto detecta con antelación el tramo más
-        cerrado que se viene, para frenar ANTES de llegar a él en vez de
-        reaccionar solo cuando ya se está en el punto más cerrado."""
+        """Maximum curvature between `idx` and `idx` + lookahead_m (in meters),
+        sampled with the same local window as `_estimate_curvature`.
+        Unlike using a single pair of widely separated points (which
+        becomes unstable if the segment reverses direction, as in a
+        tight hairpin), this detects the tightest upcoming segment
+        in advance, in order to brake BEFORE reaching it instead of
+        reacting only once already at the tightest point."""
         n = len(self.path_xy)
         max_kappa = 0.0
         traveled = 0.0
@@ -935,26 +935,26 @@ class PIDControllerNode(Node):
         self._prev_throttle = 0.0
 
     def _speed_from_history(self, now_sec):
-        """Velocidad = desplazamiento entre la pose más antigua y la más
-        reciente de la ventana, dividido por el tiempo que las separa.
+        """Speed = displacement between the oldest and the most recent
+        pose in the window, divided by the time separating them.
 
-        Dos detalles importantes:
+        Two important details:
 
-        - Calcularla como dist/dt entre DOS poses CONSECUTIVAS la vuelve muy
-          ruidosa: con /ips irregular, dos muestras separadas 50 ms dan un
-          valor disparatado. Ese ruido pasaba al PID, que encendía y apagaba
-          el throttle (el avance a tirones).
+        - Computing it as dist/dt between TWO CONSECUTIVE poses makes it very
+          noisy: with irregular /ips, two samples 50 ms apart give an
+          absurd value. That noise reached the PID, which switched the
+          throttle on and off (the jerky motion).
 
-        - Sumar la longitud de cada segmento tampoco sirve: como cada
-          |segmento| es positivo, el ruido de posición se ACUMULA en vez de
-          cancelarse y la velocidad queda sesgada hacia arriba. Usando el
-          desplazamiento entre los extremos, el ruido sólo afecta a dos
-          puntos y se reparte sobre toda la ventana.
+        - Summing the length of each segment does not work either: since each
+          |segment| is positive, position noise ACCUMULATES instead of
+          cancelling out and the speed ends up biased upwards. Using the
+          displacement between the endpoints, the noise only affects two
+          points and is spread over the whole window.
 
-        En curva el desplazamiento en línea recta subestima ligeramente el
-        arco recorrido, pero para ventanas de ~1 s a estas velocidades la
-        diferencia es de pocos puntos porcentuales: mucho menor que el ruido
-        que elimina.
+        In curves the straight-line displacement slightly underestimates the
+        arc traveled, but for ~1 s windows at these speeds the
+        difference is a few percentage points: much smaller than the noise
+        it removes.
         """
         while (len(self._pose_history) > 2 and
                (now_sec - self._pose_history[0][0]) > self.speed_window_sec):
@@ -971,15 +971,15 @@ class PIDControllerNode(Node):
         return math.hypot(x1 - x0, y1 - y0) / span
 
     def _update_speed_estimate(self, x, y, now_sec):
-        """Estima la velocidad del vehículo a partir de poses sucesivas.
+        """Estimate the vehicle speed from successive poses.
 
-        Es el punto más delicado del nodo: /ips publica a ~1.4 Hz mientras
-        el TF se republica a 20 Hz, así que la mayoría de ciclos ven la
-        MISMA posición. Distinguir "no llegó muestra nueva" de "el auto
-        está detenido" es lo que hace que el lazo de velocidad funcione.
+        This is the most delicate part of the node: /ips publishes at ~1.4 Hz while
+        the TF is republished at 20 Hz, so most cycles see the
+        SAME position. Distinguishing "no new sample arrived" from "the car
+        is stopped" is what makes the speed loop work.
         """
-        min_move_eps = 0.01  # metros
-        STALE_TIMEOUT = 2.0  # segundos
+        min_move_eps = 0.01  # meters
+        STALE_TIMEOUT = 2.0  # seconds
 
         self._pose_is_fresh = False
 
@@ -996,9 +996,9 @@ class PIDControllerNode(Node):
         if dist > min_move_eps:
             dt_speed = now_sec - self._last_time
 
-            # El umbral de salto escala con el tiempo transcurrido: con /ips
-            # a ~1.4Hz un salto legítimo puede ser de varios metros. Sólo es
-            # teletransporte si la velocidad implícita es imposible.
+            # The jump threshold scales with elapsed time: with /ips
+            # at ~1.4Hz a legitimate jump can be several meters. It is only
+            # teleportation if the implied speed is impossible.
             plausible_jump = self.max_plausible_speed * max(dt_speed, 0.05)
             is_teleport = dist > max(2.0, plausible_jump * 1.5)
 
@@ -1021,8 +1021,8 @@ class PIDControllerNode(Node):
 
         elif (self._last_real_update_time is not None and
                 (now_sec - self._last_real_update_time) > STALE_TIMEOUT):
-            # Sin movimiento durante más tiempo del que tarda /ips: el auto
-            # está realmente detenido, no es que falte la muestra.
+            # No movement for longer than /ips takes: the car
+            # is really stopped, it is not just a missing sample.
             self._pose_history.append((now_sec, x, y))
             self._speed_estimate = self._speed_from_history(now_sec)
             self._pose_is_fresh = True
@@ -1036,26 +1036,26 @@ class PIDControllerNode(Node):
                 self.map_frame, self.vehicle_frame, rclpy.time.Time()
             )
         except TransformException as exc:
-            # Sin esta advertencia el nodo salía de cada ciclo en silencio y
-            # parecía "colgado": cargaba la ruta y no volvía a imprimir nada.
-            # La causa habitual es que sim_tf_broadcaster_node no está
-            # corriendo, o que el bridge todavía no publica /ips e /imu.
+            # Without this warning the node exited every cycle silently and
+            # looked "frozen": it loaded the path and never printed anything again.
+            # The usual cause is that sim_tf_broadcaster_node is not
+            # running, or that the bridge is not yet publishing /ips and /imu.
             now_sec = self.get_clock().now().nanoseconds * 1e-9
             if (now_sec - self._last_tf_error_log) >= 2.0:
                 self._last_tf_error_log = now_sec
                 self.get_logger().warn(
-                    f'Sin transformada {self.map_frame} -> {self.vehicle_frame}: {exc}. '
-                    f'¿Está corriendo sim_tf_broadcaster_node y publicando el bridge?')
+                    f'No transform {self.map_frame} -> {self.vehicle_frame}: {exc}. '
+                    f'Is sim_tf_broadcaster_node running and the bridge publishing?')
             self._publish_zero_commands()
             return
 
         tf_age = self.get_clock().now() - rclpy.time.Time.from_msg(tf.header.stamp)
         if tf_age.nanoseconds * 1e-9 > self.max_tf_age_sec:
-            # La transformada map->vehicle no se ha actualizado en un
-            # buen rato (p. ej. el bridge/sim se desconectó o el TF
-            # broadcaster se quedó republicando datos viejos). Seguir
-            # publicando comandos sobre una pose obsoleta sería conducir
-            # a ciegas, así que se corta throttle/steering y se espera.
+            # The map->vehicle transform has not been updated for a
+            # while (e.g. the bridge/sim disconnected or the TF
+            # broadcaster kept republishing old data). Continuing to
+            # publish commands based on a stale pose would be driving
+            # blind, so throttle/steering are cut and we wait.
             self._publish_zero_commands()
             self._recovering_from_stale = True
             if self.debug_logging and (
@@ -1063,8 +1063,8 @@ class PIDControllerNode(Node):
             ) >= self.debug_period:
                 self._last_debug_log = self.get_clock().now().nanoseconds * 1e-9
                 self.get_logger().warn(
-                    f'TF de {self.vehicle_frame} obsoleta '
-                    f'({tf_age.nanoseconds * 1e-9:.2f}s) — deteniendo por seguridad.')
+                    f'Stale TF for {self.vehicle_frame} '
+                    f'({tf_age.nanoseconds * 1e-9:.2f}s) — stopping for safety.')
             return
 
         x = tf.transform.translation.x
@@ -1076,12 +1076,12 @@ class PIDControllerNode(Node):
         now_sec = now.nanoseconds * 1e-9
 
         if self._recovering_from_stale:
-            # Volvió la pose después de un corte. Durante el corte el auto
-            # siguió moviéndose "a ciegas", así que su heading real puede
-            # haber divergido mucho respecto de la ruta y el índice guardado
-            # ya no sirve. Se descarta el estado acumulado para evitar que
-            # el primer ciclo tras la recuperación produzca un latigazo de
-            # dirección a máxima autoridad.
+            # The pose is back after an outage. During the outage the car
+            # kept moving "blindly", so its actual heading may
+            # have diverged a lot from the path and the stored index
+            # is no longer valid. The accumulated state is discarded to prevent
+            # the first cycle after recovery from producing a full-authority
+            # steering whip.
             self._recovering_from_stale = False
             self._nearest_idx_hint = 0
             self.steer_pid.reset()
@@ -1096,30 +1096,30 @@ class PIDControllerNode(Node):
 
         self._update_speed_estimate(x, y, now_sec)
 
-        # ---- Compensación de latencia (dead reckoning) ----
-        # La pose que acabamos de leer puede tener hasta ~0.7s de antigüedad
-        # (/ips publica a ~1.4Hz). Controlar sobre ella significa apuntar a
-        # donde el auto ESTUVO, no donde está: a 1.3 m/s son ~0.9 m de
-        # desfase, más que el lookahead completo. Aquí proyectamos la pose
-        # hacia adelante con el modelo de bicicleta antes de calcular el
-        # comando de dirección.
+        # ---- Latency compensation (dead reckoning) ----
+        # The pose we just read may be up to ~0.7s old
+        # (/ips publishes at ~1.4Hz). Controlling on it means aiming at
+        # where the car WAS, not where it is: at 1.3 m/s that is ~0.9 m of
+        # lag, more than the whole lookahead. Here we project the pose
+        # forward with the bicycle model before computing the
+        # steering command.
         x_ctrl, y_ctrl, yaw_ctrl = x, y, yaw
         pose_age = 0.0
         if self.latency_compensation and self._last_real_update_time is not None:
             pose_age = min(now_sec - self._last_real_update_time,
                            self.max_prediction_sec)
             if pose_age > 1e-3 and self._speed_estimate > 1e-3:
-                # Ángulo real de dirección a partir del último comando
-                # normalizado publicado (steering_norm = sign * ang / max).
+                # Actual steering angle from the last published normalized
+                # command (steering_norm = sign * ang / max).
                 steer_angle_prev = (self._prev_steering_norm
                                     * self.max_steering_angle_rad
                                     * self.steering_sign)
                 yaw_rate = (self._speed_estimate
                             * math.tan(steer_angle_prev) / self.wheelbase_m)
                 yaw_ctrl = normalize_angle(yaw + yaw_rate * pose_age)
-                # Se integra con el rumbo medio del intervalo para que la
-                # proyección siga el arco y no una recta, que es donde más
-                # se notaba el error en curva.
+                # Integrate using the mean heading of the interval so that the
+                # projection follows the arc rather than a straight line, which is where
+                # the error in curves was most noticeable.
                 yaw_mid = normalize_angle(yaw + 0.5 * yaw_rate * pose_age)
                 travel = self._speed_estimate * pose_age
                 x_ctrl = x + travel * math.cos(yaw_mid)
@@ -1143,22 +1143,22 @@ class PIDControllerNode(Node):
             x_ctrl, y_ctrl, idx)
         heading_error = normalize_angle(path_yaw - yaw_ctrl)
 
-        # k_cte efectivo: se refuerza en curvas cerradas (curvatura local alta)
-        # para dar más autoridad de corrección ahí, sin desestabilizar los
-        # tramos rectos (donde curvature ~ 0 y k_cte se queda en su base).
+        # Effective k_cte: boosted in tight curves (high local curvature)
+        # to give more correction authority there, without destabilizing the
+        # straight segments (where curvature ~ 0 and k_cte stays at its base value).
         curvature = self._estimate_curvature(idx)
         effective_k_cte = self.k_cte + self.k_cte_curve_gain * curvature
 
         dt = self.control_period
 
-        # ---------------- Ley de dirección ----------------
+        # ---------------- Steering law ----------------
         if self.use_pure_pursuit:
-            # Pure Pursuit: apunta a un punto más adelante en la ruta en vez
-            # de mezclar heading_error + término lateral. El ángulo de
-            # dirección sale directo de la geometría triángulo-auto→punto,
-            # así que no depende de que ambos términos "coincidan en signo"
-            # como en Stanley — es robusto incluso en horquillas donde el
-            # heading del auto todavía no se pareja con el de la ruta.
+            # Pure Pursuit: aims at a point further ahead on the path instead
+            # of mixing heading_error + lateral term. The steering
+            # angle comes straight from the car→point triangle geometry,
+            # so it does not depend on both terms "having the same sign"
+            # as in Stanley — it is robust even in hairpins where the
+            # car's heading is not yet aligned with the path's.
             lookahead_dist = max(self.min_lookahead_m,
                                  self.lookahead_speed_gain * self._speed_estimate)
             target_idx = self._find_lookahead_point(idx, lookahead_dist)
@@ -1196,11 +1196,11 @@ class PIDControllerNode(Node):
         )
         self._prev_steering_norm = steering_norm
 
-        # ---------------- Ley de velocidad ----------------
-        # Frenar en anticipación: usar la curvatura más cerrada que aparezca
-        # dentro de speed_lookahead_m metros hacia adelante (no solo la
-        # curvatura puntual en idx), para reducir velocidad ANTES de llegar
-        # a una horquilla cerrada en vez de reaccionar ya sobre ella.
+        # ---------------- Speed law ----------------
+        # Brake in anticipation: use the tightest curvature that appears
+        # within speed_lookahead_m meters ahead (not just the local
+        # curvature at idx), to reduce speed BEFORE reaching
+        # a tight hairpin instead of reacting while already in it.
         braking_curvature = curvature
         if self.speed_lookahead_m > 0.0:
             braking_curvature = max(curvature, self._max_curvature_ahead(idx, self.speed_lookahead_m))
@@ -1210,17 +1210,17 @@ class PIDControllerNode(Node):
 
         speed_error = target_speed - self._speed_estimate
 
-        # El PID de velocidad SÓLO se actualiza cuando llegó una pose nueva.
-        # Con el lazo a 10Hz y /ips a ~1.4Hz, actualizarlo en cada ciclo
-        # significaba integrar ~7 veces el mismo error viejo: eso es lo que
-        # llevaba el throttle a 1.000 con el auto todavía detenido.
+        # The speed PID is ONLY updated when a new pose has arrived.
+        # With the loop at 10Hz and /ips at ~1.4Hz, updating it every cycle
+        # meant integrating the same old error ~7 times: that is what
+        # drove the throttle to 1.000 with the car still stopped.
         if self._pose_is_fresh:
             self._last_pid_correction = self.speed_pid.update(speed_error, dt)
 
-        # Feedforward: aporta el punto de operación (throttle necesario para
-        # sostener target_speed) y el PID sólo corrige la diferencia. Sin
-        # esto todo el esfuerzo recaía en el integral, que es el término más
-        # lento y el más propenso a windup.
+        # Feedforward: provides the operating point (throttle needed to
+        # sustain target_speed) and the PID only corrects the difference. Without
+        # it all the effort fell on the integral, which is the slowest
+        # term and the most prone to windup.
         throttle_ff = self.throttle_ff_per_mps * target_speed
         throttle_raw = throttle_ff + self._last_pid_correction
         throttle_raw = max(self.min_throttle, min(self.max_throttle, throttle_raw))
@@ -1270,20 +1270,20 @@ class PIDControllerNode(Node):
                     self.lap_count += 1
                     self._lap_times.append(elapsed)
 
-                    es_mejor = (self.best_lap_time is None or
-                                elapsed < self.best_lap_time)
-                    if es_mejor:
+                    is_best = (self.best_lap_time is None or
+                               elapsed < self.best_lap_time)
+                    if is_best:
                         self.best_lap_time = elapsed
 
-                    # La marca solo se muestra cuando se bate un tiempo
-                    # anterior, no en la primera vuelta (que es "mejor"
-                    # por no tener con qué compararse).
-                    marca = '  ⭐ mejor tiempo' if (
-                        es_mejor and self.lap_count > 1) else ''
+                    # The marker is only shown when a previous time is
+                    # beaten, not on the first lap (which is the "best"
+                    # simply because there is nothing to compare it with).
+                    marker = '  ⭐ best time' if (
+                        is_best and self.lap_count > 1) else ''
 
                     self.get_logger().info(
-                        f'🏁 Vuelta {self.lap_count} completada | '
-                        f'tiempo: {elapsed:.3f} s{marca}')
+                        f'🏁 Lap {self.lap_count} completed | '
+                        f'time: {elapsed:.3f} s{marker}')
 
                     self.lap_start_time = now
                     self.away_from_start = False

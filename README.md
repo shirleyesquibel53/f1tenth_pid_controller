@@ -1,146 +1,147 @@
 # F1TENTH Global Path Planner (Dijkstra + PCHIP) & PID Trajectory Tracking — AutoDRIVE Simulator
 
-Proyecto de Mapeo, Planificación Global y Control de Trayectorias, desarrollado sobre el
-simulador **AutoDRIVE** (F1TENTH) usando **ROS 2 (Humble)**. El sistema:
+Mapping, Global Planning and Trajectory Tracking project, built on top of the
+**AutoDRIVE** simulator (F1TENTH) using **ROS 2 (Humble)**. The system:
 
-1. Construye un mapa 2D del entorno mediante **SLAM Toolbox** (Parte A).
-2. Planifica una ruta global entre un punto de inicio y una meta usando **Dijkstra**, y la
-   suaviza con un **spline PCHIP** (shape-preserving) para obtener una curva continua y
-   cinemáticamente viable (Parte B — paquete [`f1tenth_global_planner`](src/f1tenth_global_planner/)).
-3. Sigue esa trayectoria de forma autónoma en el simulador mediante un **controlador de
-   seguimiento de trayectoria** (Pure Pursuit para dirección + PID para velocidad), que además
-   **cierra la ruta en un circuito continuo** para poder dar vueltas indefinidas, compensa la
-   latencia de la pose y lleva conteo de vueltas con cronómetro (Parte C — paquete
+1. Builds a 2D map of the environment with **SLAM Toolbox** (Part A).
+2. Plans a global path between a start point and a goal using **Dijkstra**, and
+   smooths it with a **PCHIP spline** (shape-preserving) to obtain a continuous,
+   kinematically feasible curve (Part B — package [`f1tenth_global_planner`](src/f1tenth_global_planner/)).
+3. Follows that trajectory autonomously in the simulator with a **trajectory tracking
+   controller** (Pure Pursuit for steering + PID for speed), which also
+   **closes the path into a continuous circuit** so it can run laps indefinitely, compensates
+   pose latency, and keeps a lap counter with a stopwatch (Part C — package
    [`f1tenth_pid_controller`](src/f1tenth_pid_controller/)).
 
-## 🎥 Demostraciones Visuales
+## 🎥 Visual Demonstrations
 
-📺 **[Generación de mapa con SLAM](https://www.youtube.com/watch?v=9VNgWsDzoU8)**
+📺 **[Map generation with SLAM](https://www.youtube.com/watch?v=9VNgWsDzoU8)**
 
-📺 **[Movimiento del auto en AutoDRIVE sobre el mapa y trayectoria generada](https://www.youtube.com/watch?v=JdyhFhaaJMo)**
+📺 **[Car moving in AutoDRIVE over the map and the generated trajectory](https://www.youtube.com/watch?v=JdyhFhaaJMo)**
 
-📺 **[Control autónomo (PID) — 10 vueltas consecutivas sin colisión](https://youtu.be/s5QKGuLzz3s)**
-> **Prueba 1 (estabilidad):** el video muestra al vehículo recorriendo el circuito de forma
-> autónoma durante 10 vueltas consecutivas sin colisionar, junto con la terminal donde se
-> imprime el contador de vueltas y el tiempo de cada vuelta.
+📺 **[Autonomous control (PID) — 10 consecutive laps without collision](https://youtu.be/s5QKGuLzz3s)**
+> **Test 1 (stability):** the video shows the vehicle driving the circuit
+> autonomously for 10 consecutive laps without colliding, together with the terminal where
+> the lap counter and each lap time are printed.
 
-📺 **[Vuelta más rápida (Prueba 2) — 16.801 s](https://youtu.be/83M86Cqro2E)**
-> **Prueba 2 (velocidad):** vuelta cronometrada con el perfil de velocidad agresivo.
+📺 **[Fastest lap (Test 2) — 16.801 s](https://youtu.be/83M86Cqro2E)**
+> **Test 2 (speed):** timed lap with the aggressive speed profile.
 
-### Resultados obtenidos
+### Results
 
-| Prueba | Métrica | Resultado |
+| Test | Metric | Result |
 |---|---|---|
-| 1 — Estabilidad | 10 vueltas consecutivas sin colisión | ✅ Completadas |
-| 1 — Estabilidad | Tiempo por vuelta | ~35–37 s |
-| 2 — Vuelta rápida | **Mejor vuelta** | **16.801 s** |
+| 1 — Stability | 10 consecutive laps without collision | ✅ Completed |
+| 1 — Stability | Lap time | ~35–37 s |
+| 2 — Fast lap | **Best lap** | **16.801 s** |
 
-Los tiempos se leen directamente de la terminal del controlador, que imprime una línea por
-vuelta completada (ver [Opción C](#opción-c--demo-completa-con-conducción-autónoma-dijkstra--pchip--pid)).
+The times are read directly from the controller's terminal, which prints one line per
+completed lap (see [Option C](#option-c--full-demo-with-autonomous-driving-dijkstra--pchip--pid)).
 
-Cada prueba usa un **perfil de velocidad distinto**, ya que optimizan objetivos opuestos:
+Each test uses a **different speed profile**, since they optimize opposite goals:
 
-| Parámetro | Prueba 1 (estabilidad) | Prueba 2 (vuelta rápida) |
+| Parameter | Test 1 (stability) | Test 2 (fast lap) |
 |---|---|---|
 | `base_speed` | `1.1` | `3.0` |
 | `min_speed` | `0.80` | `1.80` |
 | `curvature_gain` | `3.0` | `1.5` |
 | `min_lookahead_m` | `1.3` | `1.8` |
 | `max_prediction_sec` | `0.8` | `1.0` |
-| Velocidad media | ~0.81 m/s | ~1.73 m/s |
-| Resultado | 10 vueltas encadenadas sin colisión | 16.801 s (una vuelta) |
+| Average speed | ~0.81 m/s | ~1.73 m/s |
+| Result | 10 chained laps without collision | 16.801 s (single lap) |
 
-El resto de parámetros es idéntico en ambos perfiles. El repositorio se entrega con el perfil
-de la Prueba 1 en `pid_params.yaml`; para reproducir la vuelta rápida, aplica los valores de la
-columna derecha (en caliente con `ros2 param set`, o editando el YAML y recompilando).
+All other parameters are identical in both profiles. The repository ships with the Test 1
+profile in `pid_params.yaml`; to reproduce the fast lap, apply the values from the
+right-hand column (live with `ros2 param set`, or by editing the YAML and rebuilding).
 
-> ⚠️ **El perfil de la Prueba 2 está afinado para una única vuelta lanzada, no para
-> resistencia.** El vehículo completa la vuelta cronometrada de forma limpia, pero al cruzar
-> la meta pierde el control y colisiona: a esa velocidad, el margen que queda para absorber un
-> salto en la llegada de la pose es menor que el error que ese salto introduce. Es un
-> compromiso deliberado — la Prueba 2 premia la vuelta más rápida, mientras que la
-> configuración conservadora de la Prueba 1 es la que sostiene las 10 vueltas encadenadas.
-> Ambos perfiles se documentan porque cada uno es la respuesta correcta a su prueba.
+> ⚠️ **The Test 2 profile is tuned for a single flying lap, not for
+> endurance.** The vehicle completes the timed lap cleanly, but after crossing
+> the finish line it loses control and crashes: at that speed, the margin left to absorb a
+> jump in pose arrival is smaller than the error that jump introduces. It is a
+> deliberate trade-off — Test 2 rewards the fastest lap, while the
+> conservative Test 1 configuration is the one that sustains the 10 chained laps.
+> Both profiles are documented because each is the right answer to its own test.
 
-> 📌 Nota sobre `base_speed = 3.0`: con `throttle_feedforward_per_mps = 0.16`, ese objetivo
-> pide un throttle de `0.48`, por encima del techo `max_throttle = 0.45`. En la práctica
-> satura, y la velocidad máxima real queda en `0.45 / 0.16 ≈ 2.81 m/s`. Es decir, el valor
-> `3.0` funciona como *"pide toda la velocidad que el techo de seguridad permita"*. Ese techo
-> se mantuvo a propósito: es la protección que impide que el vehículo se embale si la
-> estimación de velocidad vuelve a fallar (ver [Evolución del controlador](#-evolución-del-controlador-versión-final), cambio #1).
+> 📌 Note on `base_speed = 3.0`: with `throttle_feedforward_per_mps = 0.16`, that target
+> requests a throttle of `0.48`, above the `max_throttle = 0.45` ceiling. In practice it
+> saturates, and the actual top speed ends up at `0.45 / 0.16 ≈ 2.81 m/s`. In other words, the value
+> `3.0` acts as *"ask for all the speed the safety ceiling allows"*. That ceiling
+> was kept on purpose: it is the protection that prevents the vehicle from running away if the
+> speed estimate fails again (see [Controller evolution](#-controller-evolution-final-version), change #1).
 
-A continuación, se observa el funcionamiento de los algoritmos:
+Below you can see the algorithms in action:
 
-**Generación de la trayectoria mediante Dijkstra:**
-![Generación de trayectoria](docs/media/generacion_trayectoria.gif)
+**Trajectory generation with Dijkstra:**
+![Trajectory generation](docs/media/trajectory_generation.gif)
 
-**Comparación visual: Ruta cruda (Dijkstra) vs. Ruta suavizada (PCHIP):**
-![Comparación cruda vs suavizada](docs/media/comparacion_cruda_vs_suavizada.gif)
+**Visual comparison: Raw path (Dijkstra) vs. Smoothed path (PCHIP):**
+![Raw vs smoothed comparison](docs/media/raw_vs_smoothed_comparison.gif)
 
-**Trayectoria final (mapa + waypoints crudos y suavizados superpuestos):**
-![Trayectoria final](docs/media/trajectory_overlay.png)
+**Final trajectory (map + raw and smoothed waypoints overlaid):**
+![Final trajectory](docs/media/trajectory_overlay.png)
 
-> **Nota:** Se cambiaron los puntos de start y goal con respecto a la primera parte con el objetivo de que coincida con el punto real de arranque.
+> **Note:** The start and goal points were changed with respect to the first part so that they match the actual starting point.
 
-## 📂 Estructura del repositorio
+## 📂 Repository structure
 
 ```text
 .
 ├── docs/
-│   ├── debug_images/            # Capturas de diagnóstico usadas durante el desarrollo
-│   └── media/                   # GIFs, imagen de trayectoria final y recursos multimedia del README
-├── waypoints/                    # Waypoints generados (CSV) de la ruta cruda y suavizada
+│   ├── debug_images/            # Diagnostic screenshots used during development
+│   └── media/                   # GIFs, final trajectory image and other README media
+├── waypoints/                    # Generated waypoints (CSV) for the raw and smoothed paths
 │   ├── raw_path.csv
 │   └── smoothed_path.csv
-├── scripts/                     # Herramientas de desarrollo (no forman parte de ningún paquete ROS2)
-│   ├── visualize_map.py         # Visualiza el mapa (.pgm/.yaml) con grilla de coordenadas del mundo
-│   ├── pick_start_goal.py       # Elige visualmente start/goal haciendo clic sobre el mapa inflado
-│   └── plot_waypoints.py        # Genera la imagen final (mapa + waypoints crudos y suavizados)
+├── scripts/                     # Development tools (not part of any ROS2 package)
+│   ├── visualize_map.py         # Shows the map (.pgm/.yaml) with a world-coordinate grid
+│   ├── pick_start_goal.py       # Visually pick start/goal by clicking on the inflated map
+│   ├── plot_waypoints.py        # Generates the final image (map + raw and smoothed waypoints)
+│   └── collision_lap_monitor.py # Lap / collision monitor used during the tests
 └── src/
-    ├── f1tenth_global_planner/  # Paquete ROS2 (ament_python) — Parte A y B
+    ├── f1tenth_global_planner/  # ROS2 package (ament_python) — Parts A and B
     │   ├── f1tenth_global_planner/
-    │   │   ├── global_planner_node.py     # Dijkstra (con centrado de carril) sobre el OccupancyGrid inflado
-    │   │   ├── path_smoother_node.py      # Simplificación (Douglas-Peucker) + spline PCHIP
-    │   │   └── sim_tf_broadcaster_node.py # Publica TF map->f1tenth_1 (ips + imu del simulador)
+    │   │   ├── global_planner_node.py     # Dijkstra (with lane centering) on the inflated OccupancyGrid
+    │   │   ├── path_smoother_node.py      # Simplification (Douglas-Peucker) + PCHIP spline
+    │   │   └── sim_tf_broadcaster_node.py # Publishes TF map->f1tenth_1 (simulator ips + imu)
     │   ├── launch/
-    │   │   ├── map_launch.py         # Solo mapa (map_server + lifecycle_manager)
-    │   │   ├── planning_launch.py    # Mapa + Dijkstra + suavizado + RViz
-    │   │   └── demo_launch.py        # Pipeline completo + TF broadcaster (para grabar con el simulador)
+    │   │   ├── map_launch.py         # Map only (map_server + lifecycle_manager)
+    │   │   ├── planning_launch.py    # Map + Dijkstra + smoothing + RViz
+    │   │   └── demo_launch.py        # Full pipeline + TF broadcaster (for recording with the simulator)
     │   ├── maps/
-    │   │   ├── F1tenth_Map.{pgm,yaml}         # Mapa crudo generado con SLAM Toolbox
-    │   │   └── F1tenth_Map_walled.{pgm,yaml}  # Copia con una "pared virtual" (ver explicación abajo)
+    │   │   ├── F1tenth_Map.{pgm,yaml}         # Raw map generated with SLAM Toolbox
+    │   │   └── F1tenth_Map_walled.{pgm,yaml}  # Copy with a "virtual wall" (see explanation below)
     │   ├── config/
-    │   │   └── mapper_params_online_async.yaml  # Parámetros de SLAM Toolbox usados para el mapeo
+    │   │   └── mapper_params_online_async.yaml  # SLAM Toolbox parameters used for mapping
     │   ├── package.xml
     │   └── setup.py
-    └── f1tenth_pid_controller/  # Paquete ROS2 (ament_python) — Parte C
+    └── f1tenth_pid_controller/  # ROS2 package (ament_python) — Part C
         ├── f1tenth_pid_controller/
-        │   └── pid_controller_node.py   # Control (Pure Pursuit + PID de velocidad), cierre de
-        │                                # circuito, compensación de latencia, vueltas y cronómetro
+        │   └── pid_controller_node.py   # Control (Pure Pursuit + speed PID), circuit
+        │                                # closing, latency compensation, laps and stopwatch
         ├── launch/
-        │   └── pid_control_launch.py    # Lanza el nodo; resuelve la ruta del CSV de waypoints
+        │   └── pid_control_launch.py    # Launches the node; resolves the waypoints CSV path
         ├── config/
-        │   └── pid_params.yaml          # Parámetros de control y ejecución
+        │   └── pid_params.yaml          # Control and runtime parameters
         ├── package.xml
         └── setup.py
 ```
 
-## 🔧 Dependencias
+## 🔧 Dependencies
 
-Probado en **Ubuntu 22.04 + ROS 2 Humble**.
+Tested on **Ubuntu 22.04 + ROS 2 Humble**.
 
-| Paquete | Notas |
+| Package | Notes |
 |---|---|
-| `ros-humble-desktop` | Instalación base de ROS 2 |
-| `ros-humble-nav2-map-server` | Sirve el mapa como `OccupancyGrid` |
-| `ros-humble-nav2-lifecycle-manager` | Activa `map_server` automáticamente |
-| `ros-humble-slam-toolbox` | Usado en la etapa de mapeo (Parte A) |
-| `ros-humble-tf2-ros`, `ros-humble-tf2-geometry-msgs` | Usados por `sim_tf_broadcaster_node` y `pid_controller_node` (Parte C) |
-| `python3-numpy`, `python3-scipy` | Dijkstra, transformada de distancia, interpolación PCHIP |
-| `python3-matplotlib`, `python3-pillow`, `python3-yaml` | Solo para los scripts de `scripts/` (no se instalan con los paquetes ROS2) |
-| [AutoDRIVE Simulator + `autodrive_ros2`](https://github.com/Tinker-Twins/AutoDRIVE) | Simulador y bridge ROS2 (ver instrucciones oficiales del devkit) |
+| `ros-humble-desktop` | Base ROS 2 installation |
+| `ros-humble-nav2-map-server` | Serves the map as an `OccupancyGrid` |
+| `ros-humble-nav2-lifecycle-manager` | Activates `map_server` automatically |
+| `ros-humble-slam-toolbox` | Used in the mapping stage (Part A) |
+| `ros-humble-tf2-ros`, `ros-humble-tf2-geometry-msgs` | Used by `sim_tf_broadcaster_node` and `pid_controller_node` (Part C) |
+| `python3-numpy`, `python3-scipy` | Dijkstra, distance transform, PCHIP interpolation |
+| `python3-matplotlib`, `python3-pillow`, `python3-yaml` | Only for the scripts in `scripts/` (not installed with the ROS2 packages) |
+| [AutoDRIVE Simulator + `autodrive_ros2`](https://github.com/Tinker-Twins/AutoDRIVE) | Simulator and ROS2 bridge (see the official devkit instructions) |
 
-Instalación rápida de dependencias de sistema:
+Quick install of system dependencies:
 
 ```bash
 sudo apt update
@@ -149,14 +150,14 @@ sudo apt install ros-humble-nav2-map-server ros-humble-nav2-lifecycle-manager \
                  ros-humble-tf2-ros ros-humble-tf2-geometry-msgs
 
 pip3 install numpy scipy matplotlib pillow pyyaml --user
-# Si tu Ubuntu da error de "externally managed environment":
+# If your Ubuntu complains about an "externally managed environment":
 # pip3 install numpy scipy matplotlib pillow pyyaml --break-system-packages
 ```
 
-## 🚀 Instalación
+## 🚀 Installation
 
-1. Clona este repositorio dentro del `src/` de tu workspace de ROS 2 (o usa symlinks, como
-   se hizo durante el desarrollo):
+1. Clone this repository into the `src/` folder of your ROS 2 workspace (or use symlinks, as
+   was done during development):
 
    ```bash
    cd ~/autodrive_ws/src
@@ -165,10 +166,10 @@ pip3 install numpy scipy matplotlib pillow pyyaml --user
    ln -s ~/f1tenth-dijkstra-global-planner/src/f1tenth_pid_controller f1tenth_pid_controller
    ```
 
-   *(Alternativa sin symlink: copia directamente `f1tenth-dijkstra-global-planner/src/f1tenth_global_planner`
-   y `f1tenth-dijkstra-global-planner/src/f1tenth_pid_controller` a `~/autodrive_ws/src/`).*
+   *(Alternative without symlinks: copy `f1tenth-dijkstra-global-planner/src/f1tenth_global_planner`
+   and `f1tenth-dijkstra-global-planner/src/f1tenth_pid_controller` directly into `~/autodrive_ws/src/`).*
 
-2. Compila ambos paquetes:
+2. Build both packages:
 
    ```bash
    cd ~/autodrive_ws
@@ -176,565 +177,565 @@ pip3 install numpy scipy matplotlib pillow pyyaml --user
    source install/setup.bash
    ```
 
-   > ⚠️ **`source install/setup.bash` hay que ejecutarlo en CADA terminal nueva** que vaya a
-   > usar estos paquetes. Es la causa más común de `package not found`. Para no repetirlo:
+   > ⚠️ **`source install/setup.bash` must be run in EVERY new terminal** that will
+   > use these packages. It is the most common cause of `package not found`. To avoid repeating it:
    > ```bash
    > echo "source ~/autodrive_ws/install/setup.bash" >> ~/.bashrc
    > ```
-   > Ten en cuenta que `--symlink-install` enlaza el código Python (los cambios en los `.py`
-   > se ven al relanzar), pero **los archivos de configuración YAML sí requieren recompilar**.
+   > Keep in mind that `--symlink-install` links the Python code (changes to the `.py` files
+   > show up on relaunch), but **YAML configuration files do require a rebuild**.
 
-## ▶️ Uso
+## ▶️ Usage
 
-### Opción A — Solo planificación (mapa estático, sin simulador)
+### Option A — Planning only (static map, no simulator)
 
-Prueba rápida de Dijkstra + suavizado sobre el mapa guardado, sin necesidad de levantar
+Quick test of Dijkstra + smoothing on the saved map, without having to start
 AutoDRIVE:
 
 ```bash
 ros2 launch f1tenth_global_planner planning_launch.py
 ```
 
-Esto levanta `map_server` (con la "pared virtual", ver más abajo), el nodo de Dijkstra, el
-nodo de suavizado, y RViz. En RViz, agrega manualmente (si no aparecen ya en la config):
+This starts `map_server` (with the "virtual wall", see below), the Dijkstra node, the
+smoothing node, and RViz. In RViz, add manually (if they are not already in the config):
 
 - **Map** → topic `/map`
-- **Path** → topic `/raw_path` (ruta cruda de Dijkstra)
-- **Path** → topic `/smoothed_path` (ruta suavizada)
+- **Path** → topic `/raw_path` (raw Dijkstra path)
+- **Path** → topic `/smoothed_path` (smoothed path)
 
-Puedes disparar una nueva planificación en cualquier momento usando la herramienta
-**"2D Nav Goal"** de la barra superior de RViz y haciendo clic sobre el mapa.
+You can trigger a new plan at any time using the **"2D Nav Goal"** tool in RViz's top
+toolbar and clicking on the map.
 
-### Opción B — Planificación + simulador (sin control autónomo)
+### Option B — Planning + simulator (no autonomous control)
 
-1. Levanta el simulador Unity:
+1. Start the Unity simulator:
    ```bash
    cd ~/Downloads/AutoDRIVE_Sim
    ./"AutoDRIVE Simulator.x86_64"
    ```
-2. Levanta el bridge ROS2:
+2. Start the ROS2 bridge:
    ```bash
    cd ~/autodrive_ws
    source install/setup.bash
    ros2 launch autodrive_f1tenth simulator_bringup_rviz.launch.py
    ```
-3. Levanta el pipeline de planificación + suavizado + TF del vehículo (nueva terminal,
-   recuerda sourcear):
+3. Start the planning + smoothing + vehicle TF pipeline (new terminal,
+   remember to source):
    ```bash
    cd ~/autodrive_ws && source install/setup.bash
    ros2 launch f1tenth_global_planner demo_launch.py
    ```
-4. (Opcional) Mueve el vehículo con teleoperación para ver el `Path` alineado con su
-   posición real:
+4. (Optional) Drive the vehicle with teleoperation to see the `Path` aligned with its
+   actual position:
    ```bash
    ros2 run autodrive_f1tenth teleop_keyboard
    ```
 
-En el RViz que abre `demo_launch.py`, agrega el display **TF** (By display type → TF) para ver
-el frame `f1tenth_1` (posición real del vehículo en el simulador) moviéndose sobre el mapa y
-el `Path` planificado.
+In the RViz window opened by `demo_launch.py`, add the **TF** display (By display type → TF) to see
+the `f1tenth_1` frame (actual vehicle position in the simulator) moving over the map and
+the planned `Path`.
 
-### Opción C — Demo completa con conducción autónoma (Dijkstra + PCHIP + PID)
+### Option C — Full demo with autonomous driving (Dijkstra + PCHIP + PID)
 
-> ⚠️ **Sourcear en CADA terminal.** Cada uno de los pasos siguientes se ejecuta en una
-> terminal distinta, y **todas** necesitan el entorno cargado antes de cualquier comando:
+> ⚠️ **Source in EVERY terminal.** Each of the following steps runs in a
+> separate terminal, and **all** of them need the environment loaded before any command:
 > ```bash
 > cd ~/autodrive_ws
 > source install/setup.bash
 > ```
-> Si un `ros2 launch` responde *"package not found"*, casi siempre es que faltó este paso.
+> If a `ros2 launch` replies *"package not found"*, this step was almost certainly missed.
 
-Este es el flujo recomendado para las pruebas de competencia. La diferencia clave frente a la
-Opción B es que **el pipeline de planificación se apaga una vez generada la ruta**, y solo se
-deja vivo el nodo que publica la TF del vehículo (ver
-[nota sobre carga de CPU](#-por-qué-apagar-demo_launchpy-durante-la-carrera)).
+This is the recommended flow for the competition tests. The key difference from
+Option B is that **the planning pipeline is shut down once the path has been generated**, and only
+the node that publishes the vehicle TF is kept alive (see the
+[note on CPU load](#-why-shut-down-demo_launchpy-during-the-race)).
 
-**Terminal 1 — Simulador Unity:**
+**Terminal 1 — Unity simulator:**
 ```bash
 cd ~/Downloads/AutoDRIVE_Sim
 ./"AutoDRIVE Simulator.x86_64"
 ```
-Carga el mapa por defecto y confirma que el vehículo `f1tenth_1` está *spawneado* en pista.
+Load the default map and confirm that the `f1tenth_1` vehicle is *spawned* on the track.
 
-**Terminal 2 — Bridge ROS 2:**
+**Terminal 2 — ROS 2 bridge:**
 ```bash
 cd ~/autodrive_ws && source install/setup.bash
 ros2 launch autodrive_f1tenth simulator_bringup_rviz.launch.py
 ```
-Verifica que el puerto 4567 esté libre; si aparece `OSError: [Errno 98] Address already in use`,
-hay un bridge zombie de una corrida anterior (ver [Solución de problemas](#-solución-de-problemas)).
+Make sure port 4567 is free; if you get `OSError: [Errno 98] Address already in use`,
+there is a zombie bridge from a previous run (see [Troubleshooting](#-troubleshooting)).
 
-**Terminal 3 — Generar la trayectoria (una sola vez):**
+**Terminal 3 — Generate the trajectory (only once):**
 ```bash
 cd ~/autodrive_ws && source install/setup.bash
 ros2 launch f1tenth_global_planner demo_launch.py
 ```
-Espera a que el log confirme la exportación del CSV:
+Wait for the log to confirm the CSV export:
 ```
-[path_smoother_node]: Waypoints suavizados exportados a: /home/<usuario>/f1tenth-dijkstra-global-planner/waypoints/smoothed_path.csv
+[path_smoother_node]: Smoothed waypoints exported to: /home/<user>/f1tenth-dijkstra-global-planner/waypoints/smoothed_path.csv
 ```
-Luego **cierra este launch con `Ctrl+C`**: ya no hace falta para conducir.
+Then **stop this launch with `Ctrl+C`**: it is no longer needed for driving.
 
-**Terminal 3 (de nuevo) — Solo el TF broadcaster:**
+**Terminal 3 (again) — TF broadcaster only:**
 ```bash
 ros2 run f1tenth_global_planner sim_tf_broadcaster_node
 ```
-Este es el único nodo del paquete de planificación que debe seguir vivo durante la carrera.
-Antes de continuar, confirma en otra terminal que la TF se está publicando:
+This is the only node from the planning package that must stay alive during the race.
+Before continuing, confirm in another terminal that the TF is being published:
 ```bash
-ros2 topic hz /tf              # debería rondar los 20 Hz
+ros2 topic hz /tf              # should be around 20 Hz
 ros2 run tf2_ros tf2_echo map f1tenth_1
 ```
 
-**Terminal 4 — Controlador PID:**
+**Terminal 4 — PID controller:**
 ```bash
 cd ~/autodrive_ws && source install/setup.bash
 ros2 launch f1tenth_pid_controller pid_control_launch.py 2>&1 \
   | grep -v -e TF_OLD_DATA -e buffer_core -e "Possible reasons"
 ```
-El filtro `grep` silencia advertencias de `tf2` que no provienen de este proyecto (ver
-[Solución de problemas](#-solución-de-problemas)). Salida esperada:
+The `grep` filter silences `tf2` warnings that do not come from this project (see
+[Troubleshooting](#-troubleshooting)). Expected output:
 ```
-[pid_controller_node]: Bucle cerrado: 2 punto(s) de cola recortados, 12 punto(s) de empalme ...
-[pid_controller_node]: Trayectoria cargada desde CSV: 284 puntos (.../smoothed_path.csv)
-[pid_controller_node]: 🏁 Vuelta 1 completada | tiempo: 42.180 s
-[pid_controller_node]: 🏁 Vuelta 2 completada | tiempo: 39.902 s  ⭐ mejor tiempo
+[pid_controller_node]: Loop closed: 2 tail point(s) trimmed, 12 bridge point(s) ...
+[pid_controller_node]: Trajectory loaded from CSV: 284 points (.../smoothed_path.csv)
+[pid_controller_node]: 🏁 Lap 1 completed | time: 42.180 s
+[pid_controller_node]: 🏁 Lap 2 completed | time: 39.902 s  ⭐ best time
 ```
 
-> 💡 Activa el **modo autónomo** del vehículo desde la interfaz de AutoDRIVE. Si el TF se ve
-> bien pero el auto no se mueve, casi siempre es esto.
+> 💡 Enable the vehicle's **autonomous mode** from the AutoDRIVE interface. If the TF looks
+> fine but the car does not move, this is almost always the reason.
 
-**Ajuste en caliente (sin recompilar ni relanzar):**
+**Live tuning (no rebuild or relaunch):**
 ```bash
 ros2 param set /pid_controller_node base_speed 1.2
-ros2 param set /pid_controller_node debug_logging true     # ver telemetría por ciclo
+ros2 param set /pid_controller_node debug_logging true     # show per-cycle telemetry
 ```
-Los cambios hechos con `ros2 param set` se pierden al reiniciar el nodo. Para dejarlos fijos,
-edítalos en `src/f1tenth_pid_controller/config/pid_params.yaml` y **recompila**
-(`colcon build`), ya que el nodo lee la copia instalada en `install/`, no la de `src/`.
+Changes made with `ros2 param set` are lost when the node restarts. To make them permanent,
+edit them in `src/f1tenth_pid_controller/config/pid_params.yaml` and **rebuild**
+(`colcon build`), since the node reads the copy installed in `install/`, not the one in `src/`.
 
-### 🧵 Por qué apagar `demo_launch.py` durante la carrera
+### 🧵 Why shut down `demo_launch.py` during the race
 
-`demo_launch.py` levanta seis procesos: `map_server`, `lifecycle_manager`, Dijkstra, el
-suavizador, el TF broadcaster y RViz. Una vez que `smoothed_path.csv` existe, el controlador
-lo lee desde disco (`path_source: "csv"`) y **no necesita** que el planificador siga corriendo.
+`demo_launch.py` starts six processes: `map_server`, `lifecycle_manager`, Dijkstra, the
+smoother, the TF broadcaster and RViz. Once `smoothed_path.csv` exists, the controller
+reads it from disk (`path_source: "csv"`) and **does not need** the planner to keep running.
 
-Mantenerlos vivos compite por CPU con el simulador Unity y con el bridge, lo que aumenta los
-saltos en la llegada de `/ips` — que es justamente el factor que limita la velocidad máxima
-alcanzable (ver [Notas y limitaciones](#-notas-y-limitaciones-conocidas)). Por eso durante la
-carrera solo deben quedar vivos:
+Keeping them alive competes for CPU with the Unity simulator and the bridge, which increases
+the jumps in `/ips` arrival — precisely the factor that limits the achievable top speed
+(see [Notes and limitations](#-notes-and-known-limitations)). That is why only the following
+should be alive during the race:
 
-| Proceso | Rol |
+| Process | Role |
 |---|---|
-| Simulador Unity | Física y render |
-| `autodrive_f1tenth` (bridge) | Publica `/ips`, `/imu`; recibe `steering_command`, `throttle_command` |
-| `sim_tf_broadcaster_node` | Convierte `/ips` + `/imu` en la TF `map -> f1tenth_1` |
+| Unity simulator | Physics and rendering |
+| `autodrive_f1tenth` (bridge) | Publishes `/ips`, `/imu`; receives `steering_command`, `throttle_command` |
+| `sim_tf_broadcaster_node` | Converts `/ips` + `/imu` into the `map -> f1tenth_1` TF |
 | `pid_controller_node` | Control |
 
-Cerrar RViz también ayuda: consume CPU/GPU solo para dibujar y no interviene en el control.
+Closing RViz also helps: it uses CPU/GPU only for drawing and plays no role in control.
 
-> ⚠️ El vehículo debe iniciar el modo autónomo desde su pose de spawn por defecto en
-> AutoDRIVE: `start_x/start_y` en `demo_launch.py` se fijaron para coincidir con esa pose
-> (ver [Parte B — Planificación global](#parte-b--planificación-global-dijkstra)), de modo
-> que el primer waypoint de la ruta —y por tanto la "línea de meta" que usa el contador de
-> vueltas— coincide con el punto real de arranque.
+> ⚠️ The vehicle must start autonomous mode from its default spawn pose in
+> AutoDRIVE: `start_x/start_y` in `demo_launch.py` were set to match that pose
+> (see [Part B — Global planning](#part-b--global-planning-dijkstra)), so
+> that the first waypoint of the path —and therefore the "finish line" used by the lap
+> counter— matches the actual starting point.
 
-## 🧠 Algoritmos y decisiones de diseño
+## 🧠 Algorithms and design decisions
 
-### Parte A — Mapeo (SLAM Toolbox)
+### Part A — Mapping (SLAM Toolbox)
 
-Se siguió el tutorial oficial *["Generating a 2D Map of the F1TENTH in AutoDRIVE Using SLAM
-Toolbox"](#)*, moviendo manualmente el vehículo por el circuito con teleoperación y
-guardando el mapa resultante (`F1tenth_Map.pgm` / `.yaml`) con `map_saver_cli`. Los
-parámetros de SLAM Toolbox usados están en `config/mapper_params_online_async.yaml`.
+The official tutorial *["Generating a 2D Map of the F1TENTH in AutoDRIVE Using SLAM
+Toolbox"](#)* was followed, manually driving the vehicle around the circuit with teleoperation and
+saving the resulting map (`F1tenth_Map.pgm` / `.yaml`) with `map_saver_cli`. The
+SLAM Toolbox parameters used are in `config/mapper_params_online_async.yaml`.
 
-### Parte B — Planificación global (Dijkstra)
+### Part B — Global planning (Dijkstra)
 
 `global_planner_node.py`:
-- Se suscribe a `/map` (QoS `TRANSIENT_LOCAL`, ya que `map_server` publica en modo *latched*).
-- **Infla los obstáculos** según el radio del robot (`robot_radius`, `0.20 m` en los launch
-  files) usando una transformada de distancia (`scipy.ndimage.distance_transform_edt`):
-  cualquier celda libre a menos de `robot_radius` metros de un obstáculo se marca como
-  ocupada. El mismo mapa de distancias se reutiliza para el centrado de carril (ver abajo).
-- Convierte el grid en un grafo implícito con **conectividad-8** (permite movimientos
-  diagonales, costo base `√2`) y corre **Dijkstra** (con `heapq` como cola de prioridad) desde
-  el `start` hasta el `goal`.
-- **Centrado de carril:** al costo base de cada movimiento se le suma una penalización
-  inversamente proporcional a la distancia a la pared más cercana
-  (`penalty = centering_weight / (dist_a_pared_en_celdas + 0.1)`, con `centering_weight`
-  por defecto `5.0`). Sin esta penalización, Dijkstra produce el camino geométricamente más
-  corto, que tiende a pegarse a los bordes internos de las curvas; con ella, la ruta se aleja
-  de las paredes y se mantiene más centrada en el carril, dejando margen de maniobra para el
-  controlador PID (Parte C).
-- El `start`/`goal` se pueden fijar por parámetro (`start_x`, `start_y`, `goal_x`, `goal_y`)
-  o sobrescribir en vivo desde RViz (`2D Pose Estimate` / `2D Nav Goal`).
-- Publica la ruta resultante en `/raw_path` (`nav_msgs/Path`).
+- Subscribes to `/map` (QoS `TRANSIENT_LOCAL`, since `map_server` publishes in *latched* mode).
+- **Inflates obstacles** by the robot radius (`robot_radius`, `0.20 m` in the launch
+  files) using a distance transform (`scipy.ndimage.distance_transform_edt`):
+  any free cell closer than `robot_radius` meters to an obstacle is marked as
+  occupied. The same distance map is reused for lane centering (see below).
+- Turns the grid into an implicit graph with **8-connectivity** (allows diagonal
+  moves, base cost `√2`) and runs **Dijkstra** (with `heapq` as the priority queue) from
+  `start` to `goal`.
+- **Lane centering:** a penalty inversely proportional to the distance to the nearest wall
+  is added to the base cost of each move
+  (`penalty = centering_weight / (dist_to_wall_in_cells + 0.1)`, with `centering_weight`
+  defaulting to `5.0`). Without this penalty, Dijkstra produces the geometrically
+  shortest path, which tends to hug the inner edges of the curves; with it, the path stays away
+  from the walls and remains more centered in the lane, leaving room to maneuver for the
+  PID controller (Part C).
+- `start`/`goal` can be set by parameter (`start_x`, `start_y`, `goal_x`, `goal_y`)
+  or overridden live from RViz (`2D Pose Estimate` / `2D Nav Goal`).
+- Publishes the resulting path on `/raw_path` (`nav_msgs/Path`).
 
-**Sobre el punto de inicio/meta:** `start_x/y` y `goal_x/y` en `demo_launch.py` y
-`planning_launch.py` se ajustaron para que coincidan con la **posición y orientación reales**
-del vehículo al arrancar el modo autónomo en AutoDRIVE (en vez de un punto arbitrario del
-circuito). Así, el primer tramo de la ruta generada por Dijkstra —y la tangente que calcula
-el suavizado PCHIP en ese punto— apuntan en la misma dirección en la que el auto ya está
-orientado al spawnear, evitando un error de *heading*/*cross-track* grande apenas arranca el
-control PID (Parte C). Las coordenadas se eligieron con `scripts/pick_start_goal.py` sobre el
-grid inflado real (ver [🛠️ Herramientas de desarrollo](#-herramientas-de-desarrollo-scripts)).
+**About the start/goal point:** `start_x/y` and `goal_x/y` in `demo_launch.py` and
+`planning_launch.py` were adjusted to match the **actual position and orientation**
+of the vehicle when autonomous mode starts in AutoDRIVE (instead of an arbitrary point on the
+circuit). This way, the first segment of the path generated by Dijkstra —and the tangent computed by
+the PCHIP smoother at that point— point in the same direction the car is already
+facing when it spawns, avoiding a large *heading*/*cross-track* error right as the
+PID control starts (Part C). The coordinates were chosen with `scripts/pick_start_goal.py` on the
+actual inflated grid (see [🛠️ Development tools](#-development-tools-scripts)).
 
-**Sobre la "pared virtual" (`F1tenth_Map_walled.pgm`):** el circuito de este mapa es un
-*loop* cerrado (dos carriles paralelos conectados por curvas en ambos extremos). Para forzar
-que Dijkstra recorra (casi) el circuito completo en vez de tomar el atajo más corto entre dos
-puntos cercanos, se editó una copia del mapa (con GIMP) agregando una pared corta que cierra
-un carril justo en el punto de inicio/meta. Así, el `start` y el `goal` quedan geométricamente
-muy cerca pero *separados* por esa pared, obligando a la ruta a dar toda la vuelta. El mapa
-original (`F1tenth_Map.pgm`), sin modificar, se conserva como evidencia cruda de SLAM.
+**About the "virtual wall" (`F1tenth_Map_walled.pgm`):** the circuit in this map is a
+closed *loop* (two parallel lanes connected by curves at both ends). To force
+Dijkstra to travel (almost) the entire circuit instead of taking the shortest shortcut between two
+nearby points, a copy of the map was edited (with GIMP) adding a short wall that closes
+one lane right at the start/goal point. This way, `start` and `goal` are geometrically
+very close but *separated* by that wall, forcing the path to go all the way around. The
+original, unmodified map (`F1tenth_Map.pgm`) is kept as raw SLAM evidence.
 
-### Parte B — Suavizado (Douglas-Peucker + PCHIP)
+### Part B — Smoothing (Douglas-Peucker + PCHIP)
 
 `path_smoother_node.py`:
-1. **Simplificación (Douglas-Peucker):** en vez de ajustar una curva que pase por los ~400+
-   puntos crudos de Dijkstra (lo cual produciría una curva casi idéntica al zigzag original),
-   se reduce la ruta a un subconjunto mínimo de puntos de control que aún representan
-   fielmente su forma (tolerancia `simplify_epsilon`, por defecto 0.15 m).
-2. **Interpolación PCHIP** (`scipy.interpolate.PchipInterpolator`), parametrizada por
-   longitud de arco acumulada (`x(s)`, `y(s)`), en vez de un Cubic Spline "natural". Se eligió
-   PCHIP porque es *shape-preserving*: no genera *overshoot* (sobre-oscilación) en giros
-   cerrados, un problema real que apareció en las primeras pruebas de este proyecto cuando la
-   curva suavizada se salía de la pista en la esquina cerrada cerca del punto de inicio/meta.
-3. **Validación + refinamiento local:** el nodo valida cada punto de la curva suavizada contra
-   el mapa (con un margen de seguridad `safety_radius`, menor al `robot_radius` del
-   planificador ya que aquí solo se busca evitar cruzar una pared, no mantener distancia de
-   maniobra). Si algún tramo invade una zona ocupada, se agrega **localmente** un punto de
-   control adicional (el punto crudo más cercano a esa zona) y se reajusta el spline — sin
-   afectar la simplificación del resto de la ruta, que puede mantenerse ampliamente suavizada.
-4. Publica el resultado en `/smoothed_path`, incluyendo orientación (yaw) tangente a la curva
-   en cada punto — esta orientación es la que consume el controlador PID como referencia de
-   *heading* (Parte C).
+1. **Simplification (Douglas-Peucker):** instead of fitting a curve through the ~400+
+   raw Dijkstra points (which would produce a curve almost identical to the original zigzag),
+   the path is reduced to a minimal subset of control points that still faithfully
+   represent its shape (tolerance `simplify_epsilon`, default 0.15 m).
+2. **PCHIP interpolation** (`scipy.interpolate.PchipInterpolator`), parameterized by
+   cumulative arc length (`x(s)`, `y(s)`), instead of a "natural" Cubic Spline. PCHIP was
+   chosen because it is *shape-preserving*: it does not produce *overshoot* in tight
+   turns, a real problem that appeared in the first tests of this project when the
+   smoothed curve left the track at the tight corner near the start/goal point.
+3. **Validation + local refinement:** the node checks every point of the smoothed curve against
+   the map (with a safety margin `safety_radius`, smaller than the planner's `robot_radius`
+   since here the goal is only to avoid crossing a wall, not to keep maneuvering
+   distance). If any segment enters an occupied area, an additional control point is added **locally**
+   (the raw point closest to that area) and the spline is refit — without
+   affecting the simplification of the rest of the path, which can stay heavily smoothed.
+4. Publishes the result on `/smoothed_path`, including the orientation (yaw) tangent to the curve
+   at each point — this orientation is what the PID controller uses as its *heading*
+   reference (Part C).
 
-### Parte C — Control PID de seguimiento de trayectoria (`f1tenth_pid_controller`)
+### Part C — PID trajectory tracking control (`f1tenth_pid_controller`)
 
-`pid_controller_node.py` lee la trayectoria suavizada (por defecto desde
-`waypoints/smoothed_path.csv`, o en vivo desde `/smoothed_path`) y publica comandos de
-dirección/aceleración para que el vehículo la recorra de forma autónoma en AutoDRIVE.
+`pid_controller_node.py` reads the smoothed trajectory (by default from
+`waypoints/smoothed_path.csv`, or live from `/smoothed_path`) and publishes
+steering/throttle commands so that the vehicle drives it autonomously in AutoDRIVE.
 
-> 📌 Esta sección describe la **versión actual** del nodo. Varias decisiones de diseño se
-> tomaron a partir de telemetría real de pista; los detalles del proceso están en
-> [Evolución del controlador](#-evolución-del-controlador-versión-final).
+> 📌 This section describes the **current version** of the node. Several design decisions
+> were made based on real track telemetry; the details of the process are in
+> [Controller evolution](#-controller-evolution-final-version).
 
-#### 1. Cierre del circuito (`loop_path`)
+#### 1. Closing the circuit (`loop_path`)
 
-La ruta de Dijkstra es un arreglo **abierto**: empieza en `start` y termina en `goal`. Como el
-`goal` está al otro lado de la [pared virtual](#parte-b--planificación-global-dijkstra), queda
-a ~1.2 m del `start` y con un salto de rumbo de ~32°. Al llegar al final, el controlador se
-quedaba sin puntos hacia adelante y perdía el control.
+The Dijkstra path is an **open** array: it starts at `start` and ends at `goal`. Since the
+`goal` is on the other side of the [virtual wall](#part-b--global-planning-dijkstra), it lies
+~1.2 m from the `start` with a heading jump of ~32°. When it reached the end, the controller
+ran out of points ahead and lost control.
 
-Al cargar la trayectoria, el nodo la convierte en un **circuito cerrado**:
+When loading the trajectory, the node turns it into a **closed circuit**:
 
-1. Prueba recortes crecientes de la cola (hasta `loop_max_trim` puntos). Los últimos puntos se
-   desvían para "alcanzar" el `goal` y no forman parte de la línea de carrera.
-2. Para cada recorte construye un empalme hasta `path_xy[0]` y lo evalúa con dos criterios:
-   - **curvatura interna** del empalme ≤ radio de giro mínimo del vehículo
-     (`wheelbase / tan(max_steering_angle)`, con margen `loop_curvature_margin`);
-   - **quiebre de rumbo** en ambas uniones ≤ `loop_max_kink_rad`.
-   El segundo criterio es imprescindible en modo `straight`: una recta tiene curvatura interna
-   0 por definición, así que sin medir los quiebres el algoritmo elegía empalmes con hasta 61°
-   de discontinuidad, que hacían serpentear al vehículo al cerrar la vuelta.
-3. Verifica además que el tramo **conservado** sea seguible (curvatura sostenida sobre una
-   ventana de ~0.5 m, no punto a punto: un pico aislado del suavizador lo absorbe el
-   *lookahead* y no representa algo que el vehículo deba seguir literalmente).
-4. Remuestrea el empalme al mismo espaciado que el resto de la ruta y hace que **todos** los
-   índices circulen módulo *n* (punto más cercano, *lookahead* y curvatura).
+1. It tries increasing trims of the tail (up to `loop_max_trim` points). The last points
+   deviate to "reach" the `goal` and are not part of the racing line.
+2. For each trim it builds a bridge to `path_xy[0]` and evaluates it with two criteria:
+   - **internal curvature** of the bridge ≤ the vehicle's minimum turning radius
+     (`wheelbase / tan(max_steering_angle)`, with margin `loop_curvature_margin`);
+   - **heading kink** at both joints ≤ `loop_max_kink_rad`.
+   The second criterion is essential in `straight` mode: a straight line has zero internal
+   curvature by definition, so without measuring the kinks the algorithm picked bridges with up to 61°
+   of discontinuity, which made the vehicle weave when closing the lap.
+3. It also checks that the **kept** segment is followable (curvature sustained over a
+   ~0.5 m window, not point to point: an isolated spike from the smoother is absorbed by the
+   *lookahead* and is not something the vehicle has to follow literally).
+4. It resamples the bridge to the same spacing as the rest of the path and makes **all**
+   indices wrap modulo *n* (nearest point, *lookahead* and curvature).
 
-`loop_bridge_mode` admite dos empalmes:
+`loop_bridge_mode` supports two bridges:
 
-| Modo | Cuándo usarlo |
+| Mode | When to use it |
 |---|---|
-| `straight` (por defecto) | Unión directa. La pared virtual **no existe físicamente** en Unity (solo se dibujó sobre la imagen del mapa para forzar a Dijkstra a rodear el circuito), la pista es ancha y el auto gira lo suficiente. Al tener curvatura 0, tolera recortar más cola, eliminando el pico de curvatura que el suavizador deja al forzar el paso exacto por el `goal`. |
-| `hermite` | Spline cúbico que respeta las tangentes de ambos extremos (quiebre 0° por construcción). Útil si se mueve el `goal` y el hueco se vuelve grande o los rumbos muy distintos. |
+| `straight` (default) | Direct joint. The virtual wall **does not physically exist** in Unity (it was only drawn on the map image to force Dijkstra around the circuit), the track is wide and the car turns sharply enough. Having zero curvature, it tolerates trimming more of the tail, removing the curvature spike the smoother leaves when forced to pass exactly through the `goal`. |
+| `hermite` | Cubic spline that respects the tangents at both ends (0° kink by construction). Useful if the `goal` is moved and the gap becomes large or the headings very different. |
 
-#### 2. Pose del vehículo y compensación de latencia
+#### 2. Vehicle pose and latency compensation
 
-En cada ciclo se consulta vía `tf2` la transformada `map -> f1tenth_1` publicada por
-`sim_tf_broadcaster_node` (a partir de `/autodrive/f1tenth_1/ips` e `/imu`).
+On each cycle, the `map -> f1tenth_1` transform published by
+`sim_tf_broadcaster_node` (from `/autodrive/f1tenth_1/ips` and `/imu`) is queried via `tf2`.
 
-`/ips` llega de forma **irregular**, con saltos de hasta ~0.8 s. Controlar sobre la última
-pose conocida significa apuntar a donde el auto *estuvo*: a 1.1 m/s son ~0.9 m de desfase.
-Por eso el nodo proyecta la pose hacia adelante con el **modelo de bicicleta**, usando la
-velocidad estimada y el último comando de dirección publicado, integrando sobre el rumbo medio
-del intervalo para seguir el arco y no una recta (`latency_compensation`, tope
-`max_prediction_sec`). Todos los errores se calculan sobre esa pose proyectada.
+`/ips` arrives **irregularly**, with gaps of up to ~0.8 s. Controlling on the last known
+pose means aiming at where the car *was*: at 1.1 m/s that is ~0.9 m of lag.
+That is why the node projects the pose forward with the **bicycle model**, using the
+estimated speed and the last published steering command, integrating over the mean heading
+of the interval to follow the arc rather than a straight line (`latency_compensation`, capped at
+`max_prediction_sec`). All errors are computed on that projected pose.
 
-Si la TF supera `max_tf_age_sec` de antigüedad, se publican comandos cero por seguridad. Al
-recuperarse, se reinician ambos PID y se fuerza una búsqueda completa del índice más cercano:
-durante el corte el auto siguió moviéndose a ciegas y su rumbo puede haber divergido mucho,
-así que confiar en el estado acumulado producía un latigazo de dirección a máxima autoridad.
+If the TF is older than `max_tf_age_sec`, zero commands are published for safety. On
+recovery, both PIDs are reset and a full nearest-index search is forced:
+during the outage the car kept moving blindly and its heading may have diverged a lot,
+so trusting the accumulated state produced a full-authority steering whip.
 
-#### 3. Estimación de velocidad
+#### 3. Speed estimation
 
-`v_est` es el **desplazamiento entre los extremos** de una ventana temporal
-(`speed_window_sec`), dividido por su duración. Dos alternativas se descartaron con datos:
+`v_est` is the **displacement between the endpoints** of a time window
+(`speed_window_sec`), divided by its duration. Two alternatives were ruled out with data:
 
-- `dist/dt` entre dos poses **consecutivas**: con `/ips` irregular, dos muestras separadas
-  50 ms dan un valor disparatado. Ese ruido llegaba al PID y encendía/apagaba el throttle.
-- **Suma de longitudes** de cada segmento: como cada `|segmento|` es positivo, el ruido de
-  posición se *acumula* en vez de cancelarse y la velocidad queda sesgada hacia arriba.
+- `dist/dt` between two **consecutive** poses: with irregular `/ips`, two samples 50 ms
+  apart give an absurd value. That noise reached the PID and switched the throttle on and off.
+- **Sum of the lengths** of each segment: since each `|segment|` is positive, position noise
+  *accumulates* instead of cancelling out and the speed ends up biased upwards.
 
-Con ruido de posición de ~2 cm y el auto a velocidad constante, la desviación de `v_est` baja
-de 0.074 a 0.029 m/s (banda de ±31% a ±14%) al pasar al método actual.
+With ~2 cm position noise and the car at constant speed, the deviation of `v_est` drops
+from 0.074 to 0.029 m/s (band from ±31% to ±14%) when switching to the current method.
 
-También se detecta **teletransporte** (p. ej. un reset manual en Unity) con un umbral que
-**escala con el tiempo transcurrido**: un umbral fijo clasificaba como teletransporte los
-saltos legítimos de `/ips`, forzaba `v_est = 0` y dejaba el throttle saturado.
+**Teleportation** (e.g. a manual reset in Unity) is also detected, with a threshold that
+**scales with elapsed time**: a fixed threshold classified legitimate `/ips` jumps
+as teleportation, forced `v_est = 0` and left the throttle saturated.
 
-#### 4. Ley de dirección: Pure Pursuit
+#### 4. Steering law: Pure Pursuit
 
-Por defecto (`use_pure_pursuit: true`) el ángulo de dirección sale de la geometría del
-triángulo auto→punto objetivo:
+By default (`use_pure_pursuit: true`) the steering angle comes from the geometry of the
+car→target-point triangle:
 
 ```
-Ld    = distancia al punto objetivo (lookahead)
-alpha = ángulo al punto objetivo en el marco del vehículo
+Ld    = distance to the target point (lookahead)
+alpha = angle to the target point in the vehicle frame
 delta = atan2( 2 * wheelbase * sin(alpha),  Ld )
 ```
 
-con `Ld = max(min_lookahead_m, lookahead_speed_gain * v_est)`. Es más robusto que Stanley en
-curvas cerradas porque no depende de que el error de rumbo y el lateral coincidan en signo:
-siempre gira hacia donde está el punto objetivo.
+with `Ld = max(min_lookahead_m, lookahead_speed_gain * v_est)`. It is more robust than Stanley in
+tight curves because it does not depend on the heading error and the lateral error having the same sign:
+it always steers towards the target point.
 
-`delta` se satura a `± max_steering_angle_rad`, se normaliza a `[-1, 1]` (con `steering_sign`
-configurable si el auto gira al lado contrario) y se limita su tasa de cambio
-(`max_steering_rate`) antes de publicarse en `steering_command`.
+`delta` is saturated to `± max_steering_angle_rad`, normalized to `[-1, 1]` (with a configurable
+`steering_sign` in case the car turns the wrong way) and rate-limited
+(`max_steering_rate`) before being published on `steering_command`.
 
-> El *lookahead* debe ser **mayor que el desfase que introduce la latencia**. Un valor corto
-> hace que el auto apunte a un punto que ya pasó, lo que produce sobreviraje y oscilación.
+> The *lookahead* must be **greater than the offset introduced by latency**. A short value
+> makes the car aim at a point it has already passed, which causes oversteer and oscillation.
 
 <details>
-<summary>Ley alternativa: estilo Stanley (<code>use_pure_pursuit: false</code>)</summary>
+<summary>Alternative law: Stanley-style (<code>use_pure_pursuit: false</code>)</summary>
 
-Combina el error de rumbo con una corrección lateral no lineal que se atenúa a alta velocidad:
+Combines the heading error with a non-linear lateral correction that fades at high speed:
 
 ```
-e_total = e_psi + atan2(k_cte * e_y, v_estimada + speed_epsilon)
+e_total = e_psi + atan2(k_cte * e_y, v_estimated + speed_epsilon)
 delta   = Kp_s * e_total + Ki_s * ∫e_total dt + Kd_s * d(e_total)/dt
 ```
 
-Se conserva por completitud; las ganancias `kp_steer`/`ki_steer`/`kd_steer`, `k_cte` y
-`speed_epsilon` solo tienen efecto en este modo.
+It is kept for completeness; the gains `kp_steer`/`ki_steer`/`kd_steer`, `k_cte` and
+`speed_epsilon` only have an effect in this mode.
 </details>
 
-Los errores de seguimiento se calculan igual en ambos modos:
+Tracking errors are computed the same way in both modes:
 
-- **Error lateral (cross-track) firmado**, proyectando el vector auto→punto-más-cercano sobre
-  la normal a la trayectoria: `e_y = -sin(psi_p)*(x - x_p) + cos(psi_p)*(y - y_p)`
-- **Error de orientación:** `e_psi = normalize_angle(psi_p - yaw)`
-- **Punto más cercano:** búsqueda local con ventana deslizante (circular en modo bucle) y
-  caída a búsqueda completa si el resultado toca el borde de la ventana.
+- **Signed lateral (cross-track) error**, projecting the car→nearest-point vector onto
+  the path normal: `e_y = -sin(psi_p)*(x - x_p) + cos(psi_p)*(y - y_p)`
+- **Heading error:** `e_psi = normalize_angle(psi_p - yaw)`
+- **Nearest point:** local search with a sliding window (circular in loop mode) and
+  fallback to a full search if the result touches the edge of the window.
 
-#### 5. Perfil de velocidad y lazo de throttle
+#### 5. Speed profile and throttle loop
 
-La velocidad objetivo baja en curva según la curvatura **máxima que viene por delante** dentro
-de `speed_lookahead_m` metros (no solo la curvatura puntual), de modo que el frenado se
-anticipa a la curva en vez de reaccionar sobre ella:
+The target speed drops in curves according to the **maximum curvature ahead** within
+`speed_lookahead_m` meters (not just the local curvature), so braking
+anticipates the curve instead of reacting on it:
 
 ```
 v_target = clip( base_speed / (1 + curvature_gain * kappa),  min_speed,  base_speed )
 ```
 
-El throttle combina **feedforward + PID correctivo**:
+The throttle combines **feedforward + corrective PID**:
 
 ```
 throttle = throttle_feedforward_per_mps * v_target  +  PID(v_target - v_est)
 ```
 
-El feedforward aporta el punto de operación y el PID solo corrige la diferencia. Sin él, todo
-el esfuerzo recaía sobre el término integral —el más lento y el más propenso a *windup*— y el
-throttle se saturaba antes de que el auto se moviera.
+The feedforward provides the operating point and the PID only corrects the difference. Without it, all
+the effort fell on the integral term —the slowest one and the most prone to *windup*— and the
+throttle saturated before the car moved.
 
-Dos detalles que resultaron críticos:
+Two details turned out to be critical:
 
-- **El PID solo se actualiza cuando llega una pose nueva.** Con el lazo a 10 Hz y `/ips` a
-  ~1.4 Hz, actualizarlo en cada ciclo integraba ~7 veces el mismo error viejo.
-- **`min_speed` no puede ser arbitrariamente bajo.** Con `min_speed = 0.40`, el feedforward
-  valía 0.064: tan bajo que cualquier corrección negativa llevaba el throttle a 0.000 y el
-  auto quedaba en punto muerto, produciendo un ciclo de avanzar y detenerse.
+- **The PID is only updated when a new pose arrives.** With the loop at 10 Hz and `/ips` at
+  ~1.4 Hz, updating it every cycle integrated the same old error ~7 times.
+- **`min_speed` cannot be arbitrarily low.** With `min_speed = 0.40`, the feedforward
+  was 0.064: so low that any negative correction drove the throttle to 0.000 and the
+  car sat in neutral, producing a go-and-stop cycle.
 
-`max_throttle` funciona como **techo de seguridad**: aunque la estimación de velocidad falle,
-el vehículo no puede embalarse.
+`max_throttle` acts as a **safety ceiling**: even if the speed estimate fails,
+the vehicle cannot run away.
 
-#### 6. Protecciones y telemetría
+#### 6. Safeguards and telemetry
 
-- **Anti-atasco:** si `v_est` permanece bajo `stall_speed_threshold` más de `stall_timeout`
-  segundos, se reinician ambos PID para que el integral no quede empujando inútilmente.
-- **Anti-windup:** el término integral no se actualiza mientras la salida está saturada
-  empujando en la dirección del error.
-- **Aviso de TF ausente:** si no existe la transformada, el nodo lo informa cada 2 s en vez de
-  fallar en silencio (el síntoma anterior era un nodo que cargaba la ruta y no volvía a
-  imprimir nada).
-- **Contador de vueltas:** la "línea de meta" es `path_xy[0]`. Máquina de estados simple:
-  cuando el vehículo se aleja más de `lap_trigger_radius * lap_exit_radius_factor` se marca
-  "fuera de zona"; al regresar a menos de `lap_trigger_radius` **y** habiendo pasado más de
-  `min_lap_time` segundos, se cuenta la vuelta y se imprime su tiempo.
-- **`debug_logging`**: en `false` (por defecto) solo se imprimen las vueltas y los avisos de
-  seguridad. En `true` añade telemetría por ciclo (`idx`, `e_y`, `e_head`, `steer_cmd`,
-  `v_est`, `v_target`, `curv`, `thr`, `age`), útil para diagnosticar.
+- **Anti-stall:** if `v_est` stays below `stall_speed_threshold` for more than `stall_timeout`
+  seconds, both PIDs are reset so the integral does not keep pushing uselessly.
+- **Anti-windup:** the integral term is not updated while the output is saturated
+  pushing in the direction of the error.
+- **Missing TF warning:** if the transform does not exist, the node reports it every 2 s instead of
+  failing silently (the previous symptom was a node that loaded the path and never
+  printed anything again).
+- **Lap counter:** the "finish line" is `path_xy[0]`. Simple state machine:
+  when the vehicle moves farther than `lap_trigger_radius * lap_exit_radius_factor` it is marked
+  "out of zone"; when it comes back within `lap_trigger_radius` **and** more than
+  `min_lap_time` seconds have passed, the lap is counted and its time is printed.
+- **`debug_logging`**: when `false` (default) only laps and safety warnings are
+  printed. When `true` it adds per-cycle telemetry (`idx`, `e_y`, `e_head`, `steer_cmd`,
+  `v_est`, `v_target`, `curv`, `thr`, `age`), useful for diagnostics.
 
-### Variables/parámetros importantes
+### Important variables/parameters
 
-**Planificación global y suavizado**
+**Global planning and smoothing**
 
-| Nodo | Parámetro | Default | Descripción |
+| Node | Parameter | Default | Description |
 |---|---|---|---|
-| `global_planner_node` | `robot_radius` | `0.30` (nodo) / `0.20` (launch) | Margen de seguridad (m) para inflar obstáculos antes de Dijkstra |
-| `global_planner_node` | `centering_weight` | `5.0` | Penalización por cercanía a paredes; favorece rutas centradas |
-| `global_planner_node` | `start_x/y`, `goal_x/y` | ver `demo_launch.py` | Inicio/meta, alineados con la pose real de spawn |
-| `global_planner_node` | `use_rviz_goals` | `True` | Permite sobrescribir start/goal desde RViz |
-| `path_smoother_node` | `points_per_meter` | `10.0` | Densidad de muestreo de la curva final (~0.10 m entre puntos) |
-| `path_smoother_node` | `simplify_epsilon` | `0.15` | Tolerancia (m) de Douglas-Peucker |
-| `path_smoother_node` | `safety_radius` | `0.08` | Margen (m) para validar el suavizado |
-| `path_smoother_node` | `max_local_refinements` | `25` | Iteraciones de refinamiento local antes de usar la ruta cruda |
-| ambos | `waypoints_csv_path` | `<repo>/waypoints/*.csv` | Destino del CSV (ver [Waypoints](#-waypoints-generados)) |
+| `global_planner_node` | `robot_radius` | `0.30` (node) / `0.20` (launch) | Safety margin (m) for inflating obstacles before Dijkstra |
+| `global_planner_node` | `centering_weight` | `5.0` | Penalty for proximity to walls; favors centered paths |
+| `global_planner_node` | `start_x/y`, `goal_x/y` | see `demo_launch.py` | Start/goal, aligned with the actual spawn pose |
+| `global_planner_node` | `use_rviz_goals` | `True` | Allows overriding start/goal from RViz |
+| `path_smoother_node` | `points_per_meter` | `10.0` | Sampling density of the final curve (~0.10 m between points) |
+| `path_smoother_node` | `simplify_epsilon` | `0.15` | Douglas-Peucker tolerance (m) |
+| `path_smoother_node` | `safety_radius` | `0.08` | Margin (m) for validating the smoothed path |
+| `path_smoother_node` | `max_local_refinements` | `25` | Local refinement iterations before falling back to the raw path |
+| both | `waypoints_csv_path` | `<repo>/waypoints/*.csv` | CSV destination (see [Waypoints](#-generated-waypoints)) |
 
-**Controlador PID** — todos en `src/f1tenth_pid_controller/config/pid_params.yaml`
+**PID controller** — all in `src/f1tenth_pid_controller/config/pid_params.yaml`
 
-| Grupo | Parámetro | Valor | Descripción |
+| Group | Parameter | Value | Description |
 |---|---|---|---|
-| Lazo | `control_frequency` | `10.0` | Hz. Más alto solo reprocesa datos viejos (`/ips` va a ~1.4 Hz) y gasta CPU |
-| Lazo | `max_tf_age_sec` | `1.5` | Antigüedad máxima de la TF antes de cortar por seguridad |
-| Dirección | `use_pure_pursuit` | `true` | `false` = ley estilo Stanley |
-| Dirección | `min_lookahead_m` | `1.3` | Distancia base al punto objetivo. **Debe superar el desfase por latencia** |
-| Dirección | `lookahead_speed_gain` | `1.0` | El lookahead crece con la velocidad |
-| Dirección | `wheelbase_m` | `0.33` | Distancia entre ejes (geometría del F1TENTH) |
-| Dirección | `max_steering_angle_rad` | `0.5236` | ~30°. Implica radio de giro mínimo de ~0.57 m |
-| Dirección | `max_steering_rate` | `2.0` | Límite de tasa de cambio; amortigua el latigazo tras un corte de TF |
-| Dirección | `steering_sign` | `1.0` | Invertir si el auto gira al lado contrario |
-| Velocidad | `base_speed` / `min_speed` | `1.1` / `0.80` | Rango objetivo (m/s). **Validados en pista**; por encima, el auto serpentea |
-| Velocidad | `curvature_gain` | `3.0` | Cuánto se frena en curva. Muy alto satura contra `min_speed` en todo el circuito |
-| Velocidad | `speed_lookahead_m` | `1.2` | Distancia de anticipación del frenado |
-| Velocidad | `lookahead_curvature_pts` | `10` | Puntos usados para estimar la curvatura local |
-| Throttle | `throttle_feedforward_per_mps` | `0.16` | Throttle por m/s deseado. **Calibrar si cambia la física del simulador** |
-| Throttle | `kp_speed` / `ki_speed` / `kd_speed` | `0.25` / `0.02` / `0.02` | PID correctivo sobre el feedforward |
-| Throttle | `max_throttle` / `min_throttle` | `0.45` / `0.0` | Techo de seguridad ante fallos de estimación |
-| Throttle | `max_throttle_rate` | `0.5` | Límite de tasa de cambio |
-| Velocidad est. | `speed_window_sec` | `1.5` | Ventana del estimador. Subir si es ruidoso, bajar si reacciona lento |
-| Velocidad est. | `speed_history_len` | `8` | Poses guardadas para el cálculo |
-| Latencia | `latency_compensation` | `true` | Proyecta la pose hacia adelante (dead reckoning) |
-| Latencia | `max_prediction_sec` | `0.8` | Tope de la proyección |
-| Bucle | `loop_path` | `true` | Cierra la ruta abierta en un circuito continuo |
-| Bucle | `loop_bridge_mode` | `"straight"` | `straight` o `hermite` |
-| Bucle | `loop_max_trim` | `12` | Máx. puntos de cola a recortar buscando un empalme viable |
-| Bucle | `loop_max_kink_rad` | `0.44` | Quiebre máximo (25°) en las uniones del empalme |
-| Bucle | `loop_curvature_margin` | `0.8` | Margen sobre el radio de giro mínimo |
-| Vueltas | `lap_trigger_radius` / `lap_exit_radius_factor` / `min_lap_time` | `0.45` / `4.0` / `8.0` | Radios (m) y tiempo mínimo (s) para contar una vuelta |
-| Anti-atasco | `stall_speed_threshold` / `stall_timeout` | `0.05` / `3.0` | Umbral (m/s) y tiempo (s) para reiniciar los PID |
-| Anti-atasco | `max_plausible_speed` | `6.0` | Velocidad (m/s) por encima de la cual se asume teletransporte |
-| Debug | `debug_logging` / `debug_period` | `false` / `0.5` | Telemetría por ciclo y su periodo (s) |
-| Fuente | `path_source` / `path_csv` | `"csv"` / ver launch | Origen de la trayectoria |
+| Loop | `control_frequency` | `10.0` | Hz. Higher only reprocesses old data (`/ips` runs at ~1.4 Hz) and wastes CPU |
+| Loop | `max_tf_age_sec` | `1.5` | Maximum TF age before cutting out for safety |
+| Steering | `use_pure_pursuit` | `true` | `false` = Stanley-style law |
+| Steering | `min_lookahead_m` | `1.3` | Base distance to the target point. **Must exceed the latency offset** |
+| Steering | `lookahead_speed_gain` | `1.0` | The lookahead grows with speed |
+| Steering | `wheelbase_m` | `0.33` | Wheelbase (F1TENTH geometry) |
+| Steering | `max_steering_angle_rad` | `0.5236` | ~30°. Implies a minimum turning radius of ~0.57 m |
+| Steering | `max_steering_rate` | `2.0` | Rate-of-change limit; dampens the whip after a TF outage |
+| Steering | `steering_sign` | `1.0` | Invert if the car turns the wrong way |
+| Speed | `base_speed` / `min_speed` | `1.1` / `0.80` | Target range (m/s). **Validated on track**; above it, the car weaves |
+| Speed | `curvature_gain` | `3.0` | How much to slow down in curves. Too high saturates against `min_speed` all around the circuit |
+| Speed | `speed_lookahead_m` | `1.2` | Braking anticipation distance |
+| Speed | `lookahead_curvature_pts` | `10` | Points used to estimate local curvature |
+| Throttle | `throttle_feedforward_per_mps` | `0.16` | Throttle per desired m/s. **Recalibrate if the simulator physics change** |
+| Throttle | `kp_speed` / `ki_speed` / `kd_speed` | `0.25` / `0.02` / `0.02` | Corrective PID on top of the feedforward |
+| Throttle | `max_throttle` / `min_throttle` | `0.45` / `0.0` | Safety ceiling against estimation failures |
+| Throttle | `max_throttle_rate` | `0.5` | Rate-of-change limit |
+| Speed est. | `speed_window_sec` | `1.5` | Estimator window. Increase if noisy, decrease if it reacts slowly |
+| Speed est. | `speed_history_len` | `8` | Poses stored for the computation |
+| Latency | `latency_compensation` | `true` | Projects the pose forward (dead reckoning) |
+| Latency | `max_prediction_sec` | `0.8` | Projection cap |
+| Loop path | `loop_path` | `true` | Closes the open path into a continuous circuit |
+| Loop path | `loop_bridge_mode` | `"straight"` | `straight` or `hermite` |
+| Loop path | `loop_max_trim` | `12` | Max. tail points to trim while looking for a feasible bridge |
+| Loop path | `loop_max_kink_rad` | `0.44` | Maximum kink (25°) at the bridge joints |
+| Loop path | `loop_curvature_margin` | `0.8` | Margin over the minimum turning radius |
+| Laps | `lap_trigger_radius` / `lap_exit_radius_factor` / `min_lap_time` | `0.45` / `4.0` / `8.0` | Radii (m) and minimum time (s) to count a lap |
+| Anti-stall | `stall_speed_threshold` / `stall_timeout` | `0.05` / `3.0` | Threshold (m/s) and time (s) to reset the PIDs |
+| Anti-stall | `max_plausible_speed` | `6.0` | Speed (m/s) above which teleportation is assumed |
+| Debug | `debug_logging` / `debug_period` | `false` / `0.5` | Per-cycle telemetry and its period (s) |
+| Source | `path_source` / `path_csv` | `"csv"` / see launch | Trajectory source |
 
-> ⚠️ Editar el YAML **no basta**: el nodo lee la copia instalada en `install/`, así que hay que
-> recompilar (`colcon build --packages-select f1tenth_pid_controller`). Para probar sin
-> recompilar, usa `ros2 param set` (los cambios se pierden al reiniciar el nodo).
+> ⚠️ Editing the YAML **is not enough**: the node reads the copy installed in `install/`, so you
+> need to rebuild (`colcon build --packages-select f1tenth_pid_controller`). To test without
+> rebuilding, use `ros2 param set` (changes are lost when the node restarts).
 
-## 🔄 Evolución del controlador (versión final)
+## 🔄 Controller evolution (final version)
 
-Resumen de los cambios respecto de la primera versión del nodo PID, con el síntoma que los
-motivó. Se documentan porque varios son **contraintuitivos** y conviene no revertirlos:
+Summary of the changes with respect to the first version of the PID node, with the symptom that
+motivated each one. They are documented because several are **counterintuitive** and should not be reverted:
 
-| # | Cambio | Síntoma que lo motivó |
+| # | Change | Symptom that motivated it |
 |---|---|---|
-| 1 | Umbral de teletransporte **escalado por tiempo** (antes fijo en 2.0 m) | Con `/ips` a ~1.4 Hz, los saltos legítimos se clasificaban como teletransporte → `v_est = 0` → throttle saturado en 1.0 → el auto se embalaba a 4.3 m/s con objetivo de 1.85 y se estrellaba |
-| 2 | El **PID de velocidad solo se actualiza con pose nueva** | Con el lazo a 20 Hz y `/ips` a 1.4 Hz se integraba ~14 veces el mismo error viejo: el throttle llegaba a 1.000 con el auto detenido (*windup*) |
-| 3 | **Feedforward de throttle** (`throttle_feedforward_per_mps`) | Sin él todo el esfuerzo salía del integral. Permitió bajar `ki_speed` de 0.05 a 0.02 |
-| 4 | Feedforward recalibrado **0.23 → 0.16** | El 0.23 se midió durante el episodio de embalamiento (estimador roto). Con telemetría limpia, `thr ≈ 0.22` sostiene ~1.4 m/s. Con 0.23 el auto iba ~50% pasado en recta y llegaba sobre-acelerado a la curva → serpenteo |
-| 5 | **Compensación de latencia** (dead reckoning) | El controlador apuntaba a donde el auto estuvo. En curva llegaba a ignorar hasta 84° de giro ya ejecutado |
-| 6 | `min_lookahead_m` **0.7 → 1.3** | Era *menor* que el desfase por latencia: el auto apuntaba a un punto ya superado → sobreviraje |
-| 7 | Ley de dirección: **Pure Pursuit** por defecto | Más robusto que Stanley en curvas cerradas; no depende de que rumbo y error lateral coincidan en signo |
-| 8 | **Cierre del circuito** (`loop_path`) | Al llegar al `goal` la ruta se acababa y el auto perdía el control por completo |
-| 9 | El criterio de empalme incluye el **quiebre de rumbo**, no solo la curvatura interna | Una recta tiene curvatura 0 por definición: sin medir los quiebres se elegían empalmes con 61° de discontinuidad → serpenteo al cerrar la vuelta |
-| 10 | Estimador de velocidad por **desplazamiento sobre ventana temporal** | `dist/dt` entre poses consecutivas daba una banda de ±31% con el auto a velocidad constante; ese ruido encendía y apagaba el throttle (avance a tirones) |
-| 11 | `STALE_TIMEOUT` **1.0 → 2.0 s** | El intervalo normal de `/ips` (~0.7 s) es irregular; con 1.0 s un intervalo largo insertaba un 0.0 en el historial y hundía `v_est` |
-| 12 | `min_speed` **0.40 → 0.80** | A 0.40 el feedforward valía 0.064: cualquier corrección negativa llevaba el throttle a 0.000 y el auto quedaba en punto muerto |
-| 13 | `curvature_gain` **6.0 → 3.0** | Con 6.0 la velocidad objetivo se saturaba contra `min_speed` en todo el circuito: la vuelta entera corría al mínimo (74 s) |
-| 14 | `control_frequency` **20 → 10 Hz** | A 20 Hz solo se reprocesaban datos viejos, gastando CPU que agravaba el lag |
-| 15 | **Recuperación suave tras corte de TF** | Al volver la pose, el rumbo podía haber divergido >1 rad y se producía un latigazo de dirección a máxima autoridad |
-| 16 | **Aviso explícito de TF ausente** | El nodo cargaba la ruta y no volvía a imprimir nada: parecía colgado cuando en realidad faltaba `sim_tf_broadcaster_node` |
-| 17 | Ruta de guardado de waypoints **resuelta automáticamente** | Los CSV se guardaban en `~/f1tenth_waypoints/`, fuera del repositorio, y la copia versionada quedaba desactualizada |
-| 18 | Salida de consola simplificada | La telemetría por ciclo saturaba la terminal durante la carrera |
-| 19 | `min_lookahead_m` **1.3 → 1.8** y `max_prediction_sec` **0.8 → 1.0** | Todo intento de subir la velocidad terminaba en colisión. Alargar el lookahead redujo la demanda de dirección **y** mejoró el tiempo a la vez; ese margen liberado fue lo que permitió más del doble de velocidad media en la vuelta rápida |
+| 1 | Teleportation threshold **scaled by time** (previously fixed at 2.0 m) | With `/ips` at ~1.4 Hz, legitimate jumps were classified as teleportation → `v_est = 0` → throttle saturated at 1.0 → the car ran away to 4.3 m/s with a 1.85 target and crashed |
+| 2 | The **speed PID is only updated on a new pose** | With the loop at 20 Hz and `/ips` at 1.4 Hz, the same old error was integrated ~14 times: the throttle reached 1.000 with the car stopped (*windup*) |
+| 3 | **Throttle feedforward** (`throttle_feedforward_per_mps`) | Without it, all the effort came from the integral. It allowed lowering `ki_speed` from 0.05 to 0.02 |
+| 4 | Feedforward recalibrated **0.23 → 0.16** | 0.23 was measured during the runaway episode (broken estimator). With clean telemetry, `thr ≈ 0.22` sustains ~1.4 m/s. With 0.23 the car ran ~50% too fast on straights and arrived over-accelerated at the curve → weaving |
+| 5 | **Latency compensation** (dead reckoning) | The controller aimed at where the car had been. In curves it could ignore up to 84° of turning already performed |
+| 6 | `min_lookahead_m` **0.7 → 1.3** | It was *smaller* than the latency offset: the car aimed at a point already passed → oversteer |
+| 7 | Steering law: **Pure Pursuit** by default | More robust than Stanley in tight curves; does not depend on heading and lateral error having the same sign |
+| 8 | **Circuit closing** (`loop_path`) | On reaching the `goal` the path ended and the car lost control completely |
+| 9 | The bridge criterion includes the **heading kink**, not just internal curvature | A straight line has zero curvature by definition: without measuring kinks, bridges with 61° of discontinuity were chosen → weaving when closing the lap |
+| 10 | Speed estimator based on **displacement over a time window** | `dist/dt` between consecutive poses gave a ±31% band with the car at constant speed; that noise switched the throttle on and off (jerky motion) |
+| 11 | `STALE_TIMEOUT` **1.0 → 2.0 s** | The normal `/ips` interval (~0.7 s) is irregular; with 1.0 s, a long interval inserted a 0.0 into the history and dragged `v_est` down |
+| 12 | `min_speed` **0.40 → 0.80** | At 0.40 the feedforward was 0.064: any negative correction drove the throttle to 0.000 and the car sat in neutral |
+| 13 | `curvature_gain` **6.0 → 3.0** | With 6.0 the target speed saturated against `min_speed` all around the circuit: the whole lap ran at the minimum (74 s) |
+| 14 | `control_frequency` **20 → 10 Hz** | At 20 Hz only old data was reprocessed, wasting CPU that worsened the lag |
+| 15 | **Smooth recovery after a TF outage** | When the pose came back, the heading could have diverged by >1 rad, causing a full-authority steering whip |
+| 16 | **Explicit missing-TF warning** | The node loaded the path and never printed anything again: it looked frozen when in fact `sim_tf_broadcaster_node` was missing |
+| 17 | Waypoint save path **resolved automatically** | The CSVs were saved to `~/f1tenth_waypoints/`, outside the repository, and the versioned copy went stale |
+| 18 | Simplified console output | Per-cycle telemetry flooded the terminal during the race |
+| 19 | `min_lookahead_m` **1.3 → 1.8** and `max_prediction_sec` **0.8 → 1.0** | Every attempt to increase speed ended in a collision. Lengthening the lookahead reduced steering demand **and** improved lap time at the same time; that freed-up margin is what allowed more than double the average speed in the fast lap |
 
-**Progresión de resultados en pista:**
+**Progression of on-track results:**
 
-| Estado | Resultado |
+| State | Result |
 |---|---|
-| Versión inicial | No completaba ni una vuelta |
-| Tras #1–#4 | Completa vueltas, pero con serpenteo y tirones |
-| Tras #5–#9 | Sin serpenteo; persistía el avance a tirones |
-| Tras #10–#11 | Sin tirones; ~40 s/vuelta a `base_speed = 1.0` |
-| Tras #12–#13 | Vueltas consistentes a `base_speed = 1.1` (~35–37 s) |
-| Tras #19 (Prueba 1) | **10 vueltas encadenadas sin colisión** |
-| Tras #19 (Prueba 2) | **Vuelta rápida en 16.801 s** |
+| Initial version | Could not complete a single lap |
+| After #1–#4 | Completes laps, but with weaving and jerks |
+| After #5–#9 | No weaving; the jerky motion persisted |
+| After #10–#11 | No jerks; ~40 s/lap at `base_speed = 1.0` |
+| After #12–#13 | Consistent laps at `base_speed = 1.1` (~35–37 s) |
+| After #19 (Test 1) | **10 chained laps without collision** |
+| After #19 (Test 2) | **Fast lap in 16.801 s** |
 
-## 🗺️ Waypoints generados
+## 🗺️ Generated waypoints
 
-Los waypoints de la ruta global se exportan automáticamente a CSV cada vez que corren los
-nodos (`global_planner_node` y `path_smoother_node`), y se guardan también en este
-repositorio como evidencia:
+The global path waypoints are automatically exported to CSV every time the
+nodes run (`global_planner_node` and `path_smoother_node`), and are also stored in this
+repository as evidence:
 
-| Archivo | Contenido |
+| File | Contents |
 |---|---|
-| [`waypoints/raw_path.csv`](waypoints/raw_path.csv) | Ruta cruda de Dijkstra: `index, x, y` |
-| [`waypoints/smoothed_path.csv`](waypoints/smoothed_path.csv) | Ruta suavizada (PCHIP): `index, x, y, yaw_rad` — es la que consume `pid_controller_node` por defecto |
+| [`waypoints/raw_path.csv`](waypoints/raw_path.csv) | Raw Dijkstra path: `index, x, y` |
+| [`waypoints/smoothed_path.csv`](waypoints/smoothed_path.csv) | Smoothed path (PCHIP): `index, x, y, yaw_rad` — this is what `pid_controller_node` uses by default |
 
-Los nodos resuelven automáticamente **dónde escribir** el CSV, en este orden:
+The nodes automatically resolve **where to write** the CSV, in this order:
 
-1. La variable de entorno `F1TENTH_WAYPOINTS_DIR`, si está definida.
-2. `~/f1tenth-dijkstra-global-planner/waypoints/` — la carpeta del repositorio, para que el
-   CSV quede versionado junto al código que lo genera.
-3. `<raíz del workspace colcon>/waypoints/`, si la anterior no existe.
-4. `~/f1tenth_waypoints/` como último recurso.
+1. The `F1TENTH_WAYPOINTS_DIR` environment variable, if defined.
+2. `~/f1tenth-dijkstra-global-planner/waypoints/` — the repository folder, so that the
+   CSV is versioned together with the code that generates it.
+3. `<colcon workspace root>/waypoints/`, if the previous one does not exist.
+4. `~/f1tenth_waypoints/` as a last resort.
 
-Antes de la primera ejecución conviene crear la carpeta destino:
+Before the first run it is a good idea to create the destination folder:
 
 ```bash
 mkdir -p ~/f1tenth-dijkstra-global-planner/waypoints
 ```
 
-Verifica en el log de `path_smoother_node` que la ruta sea la esperada:
+Check in the `path_smoother_node` log that the path is the expected one:
 
 ```
-[path_smoother_node]: Waypoints suavizados exportados a: /home/<usuario>/f1tenth-dijkstra-global-planner/waypoints/smoothed_path.csv
+[path_smoother_node]: Smoothed waypoints exported to: /home/<user>/f1tenth-dijkstra-global-planner/waypoints/smoothed_path.csv
 ```
 
-Para forzar otra ubicación:
+To force a different location:
 
 ```bash
-ros2 launch f1tenth_global_planner demo_launch.py waypoints_csv_path:=/ruta/que/quieras.csv
-# o de forma permanente:
-export F1TENTH_WAYPOINTS_DIR=~/otra/carpeta
+ros2 launch f1tenth_global_planner demo_launch.py waypoints_csv_path:=/any/path/you/want.csv
+# or permanently:
+export F1TENTH_WAYPOINTS_DIR=~/another/folder
 ```
 
-`pid_control_launch.py` usa **la misma resolución**, así que el controlador lee exactamente el
-CSV que acaba de escribir el planificador. La ruta se pasa *después* del YAML para que tenga
-prioridad, evitando que el nodo quede apuntando a un CSV viejo por una ruta escrita a mano.
+`pid_control_launch.py` uses **the same resolution**, so the controller reads exactly the
+CSV the planner just wrote. The path is passed *after* the YAML so that it takes
+precedence, preventing the node from pointing at an old CSV through a hand-written path.
 
-## 🛠️ Herramientas de desarrollo (`scripts/`)
+## 🛠️ Development tools (`scripts/`)
 
-Estos scripts corren de forma independiente (sin ROS2):
+These scripts run standalone (no ROS2):
 
-- **`visualize_map.py`**: genera una imagen del mapa con grilla de coordenadas del mundo real
-  superpuesta.
+- **`visualize_map.py`**: generates an image of the map with a real-world coordinate grid
+  overlaid.
   ```bash
   python3 scripts/visualize_map.py src/f1tenth_global_planner/maps/F1tenth_Map_walled.yaml
   ```
 
-- **`pick_start_goal.py`**: carga el mapa, aplica el mismo inflado de obstáculos que usa el
-  nodo de Dijkstra, y permite hacer clic directamente sobre la imagen para elegir start/goal,
-  validando en tiempo real si el punto es libre. Así se eligieron las coordenadas actuales de
-  `start_x/y` y `goal_x/y` (ver [Parte B](#parte-b--planificación-global-dijkstra)) para que
-  coincidan con la pose real de spawn del vehículo.
+- **`pick_start_goal.py`**: loads the map, applies the same obstacle inflation used by the
+  Dijkstra node, and lets you click directly on the image to choose start/goal,
+  checking in real time whether the point is free. This is how the current
+  `start_x/y` and `goal_x/y` coordinates were chosen (see [Part B](#part-b--global-planning-dijkstra)) so that
+  they match the vehicle's actual spawn pose.
   ```bash
   python3 scripts/pick_start_goal.py src/f1tenth_global_planner/maps/F1tenth_Map_walled.yaml --radius 0.20
   ```
 
-- **`plot_waypoints.py`**: genera la imagen final de la trayectoria (mapa + waypoints crudos
-  y suavizados superpuestos, ver arriba en "Demostraciones Visuales").
+- **`plot_waypoints.py`**: generates the final trajectory image (map + raw and smoothed
+  waypoints overlaid, see "Visual Demonstrations" above).
   ```bash
   python3 scripts/plot_waypoints.py \
       src/f1tenth_global_planner/maps/F1tenth_Map_walled.yaml \
@@ -743,118 +744,118 @@ Estos scripts corren de forma independiente (sin ROS2):
       -o docs/media/trajectory_overlay.png
   ```
 
-## 🎛️ Sintonización (tuning) del PID
+## 🎛️ PID tuning
 
-> El nodo ya viene con valores **validados en pista**. Esta guía sirve para reajustarlo si
-> cambia el mapa, la ruta o la versión del simulador.
+> The node already ships with **track-validated** values. This guide is for re-tuning it if
+> the map, the path or the simulator version changes.
 
-Todos los parámetros se pueden probar en caliente con `ros2 param set` sin recompilar; una vez
-encontrado un buen valor, se fija en `pid_params.yaml` y se recompila.
+All parameters can be tested live with `ros2 param set` without rebuilding; once
+a good value is found, set it in `pid_params.yaml` and rebuild.
 
-**1. Verifica primero la infraestructura, no las ganancias.** La mayoría de los problemas de
-seguimiento en este proyecto resultaron ser de datos, no de sintonía. Con `debug_logging: true`:
+**1. Check the infrastructure first, not the gains.** Most of the tracking
+problems in this project turned out to be data problems, not tuning ones. With `debug_logging: true`:
 
-- ¿`v_est` sigue a la velocidad real? Contrástalo con el avance de `idx` (los waypoints están
-  a ~0.10 m): `v ≈ Δidx * 0.102 / Δt`. Si `v_est` cae a 0 mientras `idx` avanza rápido, el lazo
-  de velocidad está roto y **ninguna ganancia lo va a arreglar**.
-- ¿`age` se mantiene bajo? Picos frecuentes indican saltos en `/ips`.
-- ¿`thr` se queda pegado en `0.000` o en `max_throttle`? Señal de *windup* o de feedforward
-  mal calibrado.
+- Does `v_est` follow the actual speed? Compare it with the progress of `idx` (waypoints are
+  ~0.10 m apart): `v ≈ Δidx * 0.102 / Δt`. If `v_est` drops to 0 while `idx` advances quickly, the speed
+  loop is broken and **no gain will fix it**.
+- Does `age` stay low? Frequent spikes indicate jumps in `/ips`.
+- Does `thr` get stuck at `0.000` or at `max_throttle`? A sign of *windup* or a badly
+  calibrated feedforward.
 
-**2. Calibra el feedforward.** En un tramo recto y a velocidad estable, anota `thr` y `v_est`:
-`throttle_feedforward_per_mps ≈ thr / v_est`. Con este término bien puesto, la corrección del
-PID (`pid=` en el log) debe quedarse en valores pequeños.
+**2. Calibrate the feedforward.** On a straight segment at steady speed, note `thr` and `v_est`:
+`throttle_feedforward_per_mps ≈ thr / v_est`. With this term set correctly, the PID
+correction (`pid=` in the log) should stay small.
 
-**3. Ajusta el lookahead antes que las ganancias.** En Pure Pursuit, `min_lookahead_m` es la
-palanca principal:
+**3. Tune the lookahead before the gains.** In Pure Pursuit, `min_lookahead_m` is the
+main lever:
 
-| Síntoma | Ajuste |
+| Symptom | Adjustment |
 |---|---|
-| Serpentea / sobrevira | Subir `min_lookahead_m` |
-| Se abre en las curvas (subvira) | Bajar `min_lookahead_m` |
+| Weaves / oversteers | Increase `min_lookahead_m` |
+| Runs wide in curves (understeer) | Decrease `min_lookahead_m` |
 
-Debe ser **mayor que el desfase por latencia** (`v * age_típico`).
+It must be **greater than the latency offset** (`v * typical_age`).
 
-> 💡 **El lookahead resultó ser la palanca decisiva para la vuelta rápida.** Es tentador
-> pensar que un lookahead corto rastrea la línea con más precisión y permite ir más rápido;
-> en este sistema ocurre lo contrario. Con retardo en la pose, un lookahead corto equivale a
-> ganancia alta, que es justo lo que desestabiliza un lazo con latencia. Pasar de `1.3` a
-> `1.8` bajó la demanda de dirección **y** mejoró el tiempo simultáneamente, y solo entonces
-> fue viable subir la velocidad: los intentos previos de acelerar sin tocar el lookahead
-> terminaban en colisión. Más allá de ~2.6 m el error vuelve a crecer, porque el vehículo
-> empieza a cortar las curvas.
+> 💡 **The lookahead turned out to be the decisive lever for the fast lap.** It is tempting
+> to think that a short lookahead tracks the line more precisely and allows going faster;
+> in this system the opposite happens. With a delayed pose, a short lookahead is equivalent to
+> high gain, which is exactly what destabilizes a loop with latency. Going from `1.3` to
+> `1.8` lowered steering demand **and** improved lap time simultaneously, and only then
+> did raising the speed become viable: previous attempts to go faster without touching the lookahead
+> ended in collisions. Beyond ~2.6 m the error grows again, because the vehicle
+> starts cutting corners.
 
-**3b. Sube la velocidad solo después de tener margen de dirección.** El orden importa: primero
-se busca la configuración que minimiza el esfuerzo de dirección a velocidad constante, y ese
-margen liberado es el que se "gasta" luego en velocidad.
+**3b. Increase speed only after you have steering margin.** Order matters: first
+find the configuration that minimizes steering effort at constant speed, and that
+freed-up margin is what is later "spent" on speed.
 
-**4. Perfil de velocidad.** Sube `base_speed` de a pasos pequeños vigilando `e_y` en el log.
-Si `v_target` se queda clavado en `min_speed` casi toda la vuelta, `curvature_gain` está
-demasiado alto. Si el auto avanza a tirones, `min_speed` puede estar por debajo del umbral en
-que el vehículo se mueve de forma estable.
+**4. Speed profile.** Raise `base_speed` in small steps while watching `e_y` in the log.
+If `v_target` stays pinned at `min_speed` for most of the lap, `curvature_gain` is
+too high. If the car moves jerkily, `min_speed` may be below the threshold at
+which the vehicle moves steadily.
 
-**5. Ganancias de dirección** (`kp_steer`, `kd_steer`, `k_cte`): solo aplican en modo Stanley
+**5. Steering gains** (`kp_steer`, `kd_steer`, `k_cte`): only apply in Stanley mode
 (`use_pure_pursuit: false`).
 
-## 📌 Notas y limitaciones conocidas
+## 📌 Notes and known limitations
 
-**La latencia de `/ips` es el factor que limita la velocidad máxima.** El bridge de AutoDRIVE
-se comunica con Unity por websocket, y la pose llega de forma irregular: la mayoría de las
-veces cada 0.0–0.2 s, pero con picos de hasta 0.8 s. Durante un pico el vehículo avanza a
-ciegas — casi 1.4 m a la velocidad de la Prueba 2. **No es un problema de CPU ni de ancho de
-pista**: la cadencia la marcan Unity y el websocket, no los núcleos disponibles. Se puede
-medir con `ros2 topic hz /autodrive/f1tenth_1/ips` (importa tanto la media como la dispersión).
+**`/ips` latency is the factor that limits top speed.** The AutoDRIVE bridge
+talks to Unity over a websocket, and the pose arrives irregularly: most of the
+time every 0.0–0.2 s, but with spikes of up to 0.8 s. During a spike the vehicle moves
+blindly — almost 1.4 m at Test 2 speed. **It is not a CPU or track-width
+problem**: the cadence is set by Unity and the websocket, not by the available cores. It can be
+measured with `ros2 topic hz /autodrive/f1tenth_1/ips` (both the mean and the spread matter).
 
-Lo que este proyecto muestra es que ese límite **no es fijo**: depende de cuánto margen de
-maniobra le quede al controlador cuando llega el salto. Con el lookahead corto original, la
-velocidad máxima estable era `base_speed ≈ 1.1`; con el lookahead largo y la compensación de
-latencia ajustada, el mismo hardware y el mismo simulador sostienen una vuelta a más del doble
-de velocidad media. El margen de dirección liberado es lo que se convierte en velocidad.
+What this project shows is that this limit **is not fixed**: it depends on how much maneuvering
+margin the controller has left when the jump arrives. With the original short lookahead, the
+maximum stable speed was `base_speed ≈ 1.1`; with the long lookahead and tuned latency
+compensation, the same hardware and the same simulator sustain a lap at more than double the
+average speed. The freed-up steering margin is what turns into speed.
 
-**Sobre el uso de simulación para sintonizar.** Durante el desarrollo se usó un modelo
-cinemático de bicicleta para acotar el espacio de búsqueda antes de probar en pista. Fue útil
-para ordenar experimentos, pero sus predicciones absolutas deben tomarse con cautela: acertó
-el tiempo de una configuración con precisión de milésimas, y sin embargo fue **pesimista** en
-la configuración final (predijo ~19.5 s donde la pista dio 16.801 s), además de sobrestimar
-sistemáticamente el error lateral por un factor de ~3. Sirve para decidir *qué probar*, no
-para decidir *qué es correcto*: toda configuración documentada aquí está verificada en pista.
+**About using simulation for tuning.** During development a kinematic
+bicycle model was used to narrow down the search space before testing on track. It was useful
+for organizing experiments, but its absolute predictions should be taken with caution: it predicted
+the time of one configuration to the millisecond, yet it was **pessimistic** about
+the final configuration (it predicted ~19.5 s where the track gave 16.801 s), and it also
+systematically overestimated the lateral error by a factor of ~3. It helps decide *what to try*, not
+*what is correct*: every configuration documented here has been verified on track.
 
-**La ruta contiene un pico de curvatura cerca del `goal`.** El suavizador PCHIP fuerza el paso
-exacto por el `goal`, lo que deja una curvatura puntual muy alta (~3.7 1/m frente al límite
-físico de 1.75 1/m). Medida sobre una ventana de 0.5 m baja a ~1.7 1/m, y en la práctica el
-*lookahead* de Pure Pursuit la absorbe. El nodo emite un aviso informativo al arrancar sobre
-el margen consumido; no impide completar vueltas.
+**The path contains a curvature spike near the `goal`.** The PCHIP smoother forces the path to pass
+exactly through the `goal`, which leaves a very high local curvature (~3.7 1/m versus the physical
+limit of 1.75 1/m). Measured over a 0.5 m window it drops to ~1.7 1/m, and in practice the
+Pure Pursuit *lookahead* absorbs it. The node emits an informational warning at startup about
+the margin consumed; it does not prevent completing laps.
 
-**Otras notas:**
+**Other notes:**
 
-- El mapa tiene una franja de ruido de mapeo en el borde derecho (aprox. `x∈[1.3, 1.6]`,
-  `y∈[-2, 2]`); no interfiere con la ruta planificada.
-- La "pared virtual" es una decisión de diseño para forzar la vuelta completa; **no existe
-  físicamente en el simulador**. Por eso el empalme del cierre de circuito puede cruzarla.
-- El contador de vueltas usa `path_xy[0]` como línea de meta: si se cambia el `start` del
-  planificador, la meta se mueve con él.
-- El instante de cruce se evalúa a `control_frequency` (10 Hz), así que los tiempos por vuelta
-  tienen una incertidumbre de ~0.1 s. Las décimas son fiables; los milisegundos son cosméticos.
-- Si el CSV no contiene la columna `yaw_rad` (p. ej. usando `raw_path.csv`), el nodo calcula el
-  yaw por diferencias finitas.
-- Verifica los nombres de los tópicos (`steering_command`, `throttle_command`, `ips`, `imu`)
-  con `ros2 topic list`: pueden variar según la versión del devkit y son configurables en el
-  YAML sin recompilar.
+- The map has a strip of mapping noise on the right edge (approx. `x∈[1.3, 1.6]`,
+  `y∈[-2, 2]`); it does not interfere with the planned path.
+- The "virtual wall" is a design decision to force the full lap; **it does not physically exist
+  in the simulator**. That is why the circuit-closing bridge can cross it.
+- The lap counter uses `path_xy[0]` as the finish line: if the planner's `start` is
+  changed, the finish line moves with it.
+- The crossing instant is evaluated at `control_frequency` (10 Hz), so lap times
+  have an uncertainty of ~0.1 s. Tenths are reliable; milliseconds are cosmetic.
+- If the CSV does not contain the `yaw_rad` column (e.g. when using `raw_path.csv`), the node computes the
+  yaw by finite differences.
+- Check the topic names (`steering_command`, `throttle_command`, `ips`, `imu`)
+  with `ros2 topic list`: they may vary depending on the devkit version and are configurable in the
+  YAML without rebuilding.
 
-## 🔧 Solución de problemas
+## 🔧 Troubleshooting
 
-| Síntoma | Causa probable | Solución |
+| Symptom | Likely cause | Fix |
 |---|---|---|
-| `OSError: [Errno 98] Address already in use: ('', 4567)` | Bridge zombie de una corrida anterior ocupando el puerto | `sudo fuser -k 4567/tcp` y relanzar. Reiniciar el equipo también sirve |
-| El nodo carga la ruta y **no imprime nada más** | No hay TF `map -> f1tenth_1`: falta `sim_tf_broadcaster_node` o el bridge no publica | Verifica con `ros2 topic hz /tf` y `ros2 topic hz /autodrive/f1tenth_1/ips`. Desde esta versión el nodo lo avisa cada 2 s |
-| `TF de f1tenth_1 obsoleta (NNNs)` con N muy grande | Un proceso huérfano republica una pose vieja | `ps aux \| grep sim_tf_broadcaster`, matar los sobrantes, o reiniciar el equipo |
-| El TF se ve bien pero el auto no se mueve | Modo autónomo desactivado en la interfaz de AutoDRIVE | Actívalo desde la UI del simulador |
-| El auto gira hacia el lado contrario en cada curva | `steering_sign` invertido | `ros2 param set /pid_controller_node steering_sign -1.0` (o `1.0`) |
-| Cambié el YAML y no surte efecto | El nodo lee la copia de `install/`, no la de `src/` | `colcon build --packages-select f1tenth_pid_controller && source install/setup.bash` |
-| `Warning: TF_OLD_DATA ... buffer_core.cpp` | Lo emite `tf2` (C++) directo a stderr; **no** pasa por el logging de ROS, así que `debug_logging` no lo controla | Filtrar la salida: `... 2>&1 \| grep -v -e TF_OLD_DATA -e buffer_core -e "Possible reasons"` |
-| `package not found` al lanzar | Falta sourcear en esa terminal | `source install/setup.bash` (hay que hacerlo en **cada** terminal) |
+| `OSError: [Errno 98] Address already in use: ('', 4567)` | Zombie bridge from a previous run holding the port | `sudo fuser -k 4567/tcp` and relaunch. Rebooting the machine also works |
+| The node loads the path and **prints nothing else** | There is no `map -> f1tenth_1` TF: `sim_tf_broadcaster_node` is missing or the bridge is not publishing | Check with `ros2 topic hz /tf` and `ros2 topic hz /autodrive/f1tenth_1/ips`. Since this version the node warns about it every 2 s |
+| `Stale TF for f1tenth_1 (NNNs)` with a very large N | An orphan process is republishing an old pose | `ps aux \| grep sim_tf_broadcaster`, kill the leftovers, or reboot the machine |
+| The TF looks fine but the car does not move | Autonomous mode disabled in the AutoDRIVE interface | Enable it from the simulator UI |
+| The car turns the wrong way in every curve | `steering_sign` inverted | `ros2 param set /pid_controller_node steering_sign -1.0` (or `1.0`) |
+| I changed the YAML and it has no effect | The node reads the copy in `install/`, not the one in `src/` | `colcon build --packages-select f1tenth_pid_controller && source install/setup.bash` |
+| `Warning: TF_OLD_DATA ... buffer_core.cpp` | Emitted by `tf2` (C++) directly to stderr; it does **not** go through ROS logging, so `debug_logging` does not control it | Filter the output: `... 2>&1 \| grep -v -e TF_OLD_DATA -e buffer_core -e "Possible reasons"` |
+| `package not found` when launching | The workspace was not sourced in that terminal | `source install/setup.bash` (must be done in **every** terminal) |
 
-## Autor
+## Author
 
-Shirley Andrea — Proyecto individual. Algoritmos implementados: **Dijkstra** (planificación
-global, Parte A) y **PID** (seguimiento de trayectoria, Parte B).
+Shirley Andrea — Individual project. Implemented algorithms: **Dijkstra** (global
+planning, Part B) and **PID** (trajectory tracking, Part C).

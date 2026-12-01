@@ -7,13 +7,13 @@ from tf2_ros import TransformBroadcaster
 
 class SimTfBroadcasterNode(Node):
     """
-    Publica la transformada map -> f1tenth_1 combinando:
-      - /autodrive/f1tenth_1/ips  (geometry_msgs/Point): posición ground-truth
-      - /autodrive/f1tenth_1/imu  (sensor_msgs/Imu): orientación (quaternion)
+    Publishes the map -> f1tenth_1 transform by combining:
+      - /autodrive/f1tenth_1/ips  (geometry_msgs/Point): ground-truth position
+      - /autodrive/f1tenth_1/imu  (sensor_msgs/Imu): orientation (quaternion)
 
-    Esto permite ver el vehículo del simulador correctamente ubicado
-    dentro del mapa/`Path` en RViz, ya que el bridge de AutoDRIVE no
-    publica esta transformada por sí mismo.
+    This makes it possible to see the simulator vehicle correctly placed
+    within the map/`Path` in RViz, since the AutoDRIVE bridge does not
+    publish this transform by itself.
     """
 
     def __init__(self):
@@ -29,7 +29,7 @@ class SimTfBroadcasterNode(Node):
 
         self.last_position = None   # geometry_msgs/Point
         self.last_orientation = None  # geometry_msgs/Quaternion
-        self.last_data_stamp = None  # hora real del último dato de ips/imu recibido
+        self.last_data_stamp = None  # wall-clock time of the last ips/imu data received
 
         self.ips_sub = self.create_subscription(
             Point, '/autodrive/f1tenth_1/ips', self.ips_callback, 10)
@@ -53,16 +53,16 @@ class SimTfBroadcasterNode(Node):
 
     def broadcast_tf(self):
         if self.last_position is None or self.last_orientation is None:
-            return  # Todavía no llega suficiente info del simulador
+            return  # Not enough data from the simulator yet
 
         t = TransformStamped()
-        # Se sella con la hora real del último dato de ips/imu recibido, NO
-        # con "ahora": si /ips deja de llegar (bridge/sim caído), este
-        # timer seguiría retransmitiendo la última pose cada 50ms con un
-        # timestamp fresco, haciendo parecer "viva" una posición en
-        # realidad congelada — con esto, cualquier consumidor (como el
-        # chequeo de antigüedad de TF en pid_controller_node) puede
-        # detectar la obsolescencia real de los datos.
+        # Stamped with the actual time of the last ips/imu data received, NOT
+        # with "now": if /ips stops arriving (bridge/sim down), this
+        # timer would keep re-broadcasting the last pose every 50ms with a
+        # fresh timestamp, making an actually frozen position look
+        # "alive" — this way, any consumer (such as the
+        # TF age check in pid_controller_node) can
+        # detect the real staleness of the data.
         t.header.stamp = self.last_data_stamp.to_msg()
         t.header.frame_id = self.map_frame
         t.child_frame_id = self.base_frame

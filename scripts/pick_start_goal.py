@@ -1,15 +1,15 @@
 """
-Elige visualmente start y goal haciendo clic sobre el mapa YA INFLADO
-(el mismo que usa el nodo Dijkstra). Imprime las coordenadas exactas
-y valida que ambos puntos estén en zona libre.
+Visually pick start and goal by clicking on the ALREADY INFLATED map
+(the same one used by the Dijkstra node). Prints the exact coordinates
+and checks that both points are in free space.
 
-Uso:
+Usage:
     python3 pick_start_goal.py maps/F1tenth_Map_walled.yaml --radius 0.20
 
-Instrucciones en pantalla:
-    1. Haz clic UNA vez para el START (se marca en verde)
-    2. Haz clic UNA vez para el GOAL (se marca en rojo)
-    3. Cierra la ventana - las coordenadas se imprimen en la terminal
+On-screen instructions:
+    1. Click ONCE for the START (marked in green)
+    2. Click ONCE for the GOAL (marked in red)
+    3. Close the window - the coordinates are printed in the terminal
 """
 import argparse
 import os
@@ -28,14 +28,14 @@ def load_map_as_occupancy(yaml_path):
     yaml_dir = os.path.dirname(os.path.abspath(yaml_path))
     image_path = os.path.join(yaml_dir, meta['image'])
 
-    img = Image.open(image_path).convert('L')  # escala de grises
-    pgm_array = np.array(img)  # fila 0 = TOP de la imagen (convención PGM)
+    img = Image.open(image_path).convert('L')  # grayscale
+    pgm_array = np.array(img)  # row 0 = TOP of the image (PGM convention)
 
-    # map_server voltea verticalmente al cargar, para que fila 0 del
-    # OccupancyGrid = y MÍNIMA (origin). Replicamos eso aquí.
+    # map_server flips vertically when loading, so that row 0 of the
+    # OccupancyGrid = MINIMUM y (origin). We replicate that here.
     ros_array = np.flipud(pgm_array)
 
-    # Umbral simple: negro=ocupado(100), blanco=libre(0), gris=desconocido(-1)
+    # Simple threshold: black=occupied(100), white=free(0), gray=unknown(-1)
     grid = np.full(ros_array.shape, -1, dtype=np.int8)
     grid[ros_array < 50] = 100
     grid[ros_array > 200] = 0
@@ -70,20 +70,20 @@ def main():
     y_max = y_min + height * resolution
 
     fig, ax = plt.subplots(figsize=(6, 16))
-    # Aquí origin='lower' SÍ es correcto: ya volteamos el array arriba,
-    # así que la fila 0 realmente corresponde a y_min.
+    # Here origin='lower' IS correct: we already flipped the array above,
+    # so row 0 really corresponds to y_min.
     ax.imshow(inflated, cmap='gray_r', origin='lower',
               extent=[x_min, x_max, y_min, y_max], vmin=-1, vmax=100)
     ax.set_xlabel('X (m)')
     ax.set_ylabel('Y (m)')
-    ax.set_title(f'Clic 1 = START (verde) | Clic 2 = GOAL (rojo) | radius={args.radius}m')
+    ax.set_title(f'Click 1 = START (green) | Click 2 = GOAL (red) | radius={args.radius}m')
     ax.grid(True, alpha=0.3)
     ax.set_xticks(np.arange(np.floor(x_min), np.ceil(x_max) + 1, 0.5))
     ax.set_yticks(np.arange(np.floor(y_min), np.ceil(y_max) + 1, 0.5))
     ax.tick_params(axis='both', labelsize=6)
     plt.tight_layout()
 
-    print("Haz clic en la figura: primero START, luego GOAL...")
+    print("Click on the figure: START first, then GOAL...")
     pts = plt.ginput(2, timeout=0)
 
     def world_to_grid(x, y):
@@ -99,15 +99,15 @@ def main():
 
     labels = ['START', 'GOAL']
     colors = ['green', 'red']
-    print("\n--- Resultado ---")
+    print("\n--- Result ---")
     for (x, y), label, color in zip(pts, labels, colors):
         free, val = is_free(x, y)
-        status = "LIBRE" if free else f"OCUPADO/INFLADO (valor={val})"
+        status = "FREE" if free else f"OCCUPIED/INFLATED (value={val})"
         print(f"{label}: x={x:.3f}, y={y:.3f}  ->  {status}")
         ax.plot(x, y, 'o', color=color, markersize=10)
 
     plt.savefig('pick_result.png', dpi=150)
-    print("\nImagen guardada como pick_result.png con los puntos marcados.")
+    print("\nImage saved as pick_result.png with the points marked.")
     plt.show()
 
 

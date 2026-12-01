@@ -1,8 +1,8 @@
 """
-Genera la imagen final de la trayectoria: mapa + waypoints crudos (Dijkstra)
-+ waypoints suavizados (PCHIP), para entregar como evidencia del proyecto.
+Generate the final trajectory image: map + raw waypoints (Dijkstra)
++ smoothed waypoints (PCHIP), to be delivered as project evidence.
 
-Uso:
+Usage:
     python3 plot_waypoints.py \
         ../src/f1tenth_global_planner/maps/F1tenth_Map_walled.yaml \
         ~/f1tenth_waypoints/raw_path.csv \
@@ -47,7 +47,7 @@ def main():
     args = parser.parse_args()
 
     pgm_array, resolution, origin = load_map(args.map_yaml)
-    ros_array = np.flipud(pgm_array)  # fila 0 = y mínima, convención ROS
+    ros_array = np.flipud(pgm_array)  # row 0 = minimum y, ROS convention
 
     height, width = ros_array.shape
     x_min, y_min = origin[0], origin[1]
@@ -61,21 +61,21 @@ def main():
     ax.imshow(ros_array, cmap='gray', origin='lower',
               extent=[x_min, x_max, y_min, y_max])
     ax.plot(xs_raw, ys_raw, '-', color='red', linewidth=1.2,
-            label=f'Ruta cruda - Dijkstra ({len(xs_raw)} pts)')
+            label=f'Raw path - Dijkstra ({len(xs_raw)} pts)')
     ax.plot(xs_smooth, ys_smooth, '-', color='limegreen', linewidth=1.8,
-            label=f'Ruta suavizada - PCHIP ({len(xs_smooth)} pts)')
+            label=f'Smoothed path - PCHIP ({len(xs_smooth)} pts)')
     ax.plot(xs_raw[0], ys_raw[0], 'o', color='blue', markersize=8, label='Start')
     ax.plot(xs_raw[-1], ys_raw[-1], 'o', color='gold', markersize=8, label='Goal')
 
     ax.set_xlabel('X (m)')
     ax.set_ylabel('Y (m)')
-    ax.set_title('Trayectoria global: Dijkstra + suavizado PCHIP')
+    ax.set_title('Global trajectory: Dijkstra + PCHIP smoothing')
     ax.legend(loc='upper right', fontsize=8)
     ax.grid(True, alpha=0.3)
 
     plt.tight_layout()
     plt.savefig(args.output, dpi=150)
-    print(f'Imagen guardada en: {args.output}')
+    print(f'Image saved to: {args.output}')
 
 
 if __name__ == '__main__':

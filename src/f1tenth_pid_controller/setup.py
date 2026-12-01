@@ -19,7 +19,7 @@ setup(
     zip_safe=True,
     maintainer='TODO: tu-nombre',
     maintainer_email='TODO: tu-correo@example.com',
-    description='Controlador PID de seguimiento de trayectoria para F1TENTH en AutoDRIVE (Parte 2 del proyecto).',
+    description='PID trajectory tracking controller for F1TENTH in AutoDRIVE (Part 2 of the project).',
     license='MIT',
     tests_require=['pytest'],
     entry_points={

@@ -12,10 +12,10 @@ from scipy.ndimage import distance_transform_edt
 
 
 def douglas_peucker_indices(points: np.ndarray, epsilon: float):
-    """Devuelve los ÍNDICES (dentro de `points`) que Douglas-Peucker
-    conserva, en vez de las coordenadas. Esto nos permite después
-    referenciar los puntos crudos originales para hacer refinamiento
-    local (agregar puntos intermedios exactamente donde se necesiten)."""
+    """Return the INDICES (within `points`) that Douglas-Peucker
+    keeps, instead of the coordinates. This later lets us
+    reference the original raw points to perform local
+    refinement (adding intermediate points exactly where needed)."""
     n = len(points)
     if n < 3:
         return list(range(n))
@@ -90,7 +90,7 @@ class PathSmootherNode(Node):
             Path, '/smoothed_path', smoothed_qos)
 
         self.get_logger().info(
-            f'PathSmootherNode listo. points_per_meter={self.points_per_meter}, '
+            f'PathSmootherNode ready. points_per_meter={self.points_per_meter}, '
             f'safety_radius={self.safety_radius}')
 
     # ------------------------------------------------------------------
@@ -115,8 +115,8 @@ class PathSmootherNode(Node):
         return gx, gy
 
     def invalid_sample_indices(self, xs, ys):
-        """Devuelve los índices (dentro de xs/ys) que caen en zona
-        ocupada/inflada del grid real."""
+        """Return the indices (within xs/ys) that fall in an
+        occupied/inflated area of the real grid."""
         if self.inflated_grid is None:
             return []
         height, width = self.inflated_grid.shape
@@ -138,8 +138,8 @@ class PathSmootherNode(Node):
         n = len(msg.poses)
         if n < self.min_waypoints:
             self.get_logger().warn(
-                f'Ruta cruda tiene solo {n} puntos, se necesitan al menos '
-                f'{self.min_waypoints}. Se omite.')
+                f'Raw path has only {n} points, at least '
+                f'{self.min_waypoints} are needed. Skipping.')
             return
 
         xs_raw = np.array([p.pose.position.x for p in msg.poses])
@@ -151,12 +151,12 @@ class PathSmootherNode(Node):
                 keep[i] = False
         xs_raw, ys_raw = xs_raw[keep], ys_raw[keep]
         if len(xs_raw) < self.min_waypoints:
-            self.get_logger().warn('Muy pocos puntos únicos tras filtrar duplicados.')
+            self.get_logger().warn('Too few unique points after filtering duplicates.')
             return
 
         raw_points = np.column_stack([xs_raw, ys_raw])
 
-        # --- Simplificación inicial (amplia, para maximizar el suavizado) ---
+        # --- Initial simplification (coarse, to maximize smoothing) ---
         control_idx = set(douglas_peucker_indices(raw_points, self.simplify_epsilon))
 
         xs_smooth, ys_smooth = None, None
@@ -169,14 +169,14 @@ class PathSmootherNode(Node):
             bad = self.invalid_sample_indices(xs_smooth, ys_smooth)
             if not bad:
                 self.get_logger().info(
-                    f'Suavizado válido: {len(ordered_idx)} puntos de control '
-                    f'(de {len(raw_points)} crudos) tras {refinements_done} '
-                    f'refinamientos locales.')
+                    f'Valid smoothing: {len(ordered_idx)} control points '
+                    f'(out of {len(raw_points)} raw) after {refinements_done} '
+                    f'local refinements.')
                 break
 
-            # --- Refinamiento LOCAL: solo agregar puntos cerca de los
-            # tramos que realmente invaden una pared, sin afectar el
-            # resto de la ruta (que puede seguir bien suavizada). ---
+            # --- LOCAL refinement: only add points near the
+            # segments that actually cross into a wall, without affecting the
+            # rest of the path (which can stay well smoothed). ---
             for bi in bad:
                 px, py = xs_smooth[bi], ys_smooth[bi]
                 nearest_raw_idx = int(np.argmin(
@@ -185,8 +185,8 @@ class PathSmootherNode(Node):
             refinements_done += 1
         else:
             self.get_logger().warn(
-                'No se logró una curva 100% válida con refinamiento local; '
-                'se publica la ruta cruda sin suavizar como respaldo.')
+                'Could not obtain a 100% valid curve with local refinement; '
+                'publishing the unsmoothed raw path as a fallback.')
             xs_smooth, ys_smooth = xs_raw, ys_raw
 
         self.publish_smoothed(msg.header, xs_smooth, ys_smooth)
@@ -199,8 +199,8 @@ class PathSmootherNode(Node):
         if total_length < 1e-3:
             return xs, ys
 
-        # PCHIP: shape-preserving, no genera overshoot en giros cerrados
-        # (a diferencia de un Cubic Spline "natural").
+        # PCHIP: shape-preserving, does not overshoot in tight turns
+        # (unlike a "natural" Cubic Spline).
         cs_x = PchipInterpolator(arc_length, xs)
         cs_y = PchipInterpolator(arc_length, ys)
 
@@ -232,8 +232,8 @@ class PathSmootherNode(Node):
 
         self.smoothed_pub.publish(path_msg)
         self.get_logger().info(
-            f'Ruta suavizada publicada en /smoothed_path con '
-            f'{len(path_msg.poses)} puntos.')
+            f'Smoothed path published on /smoothed_path with '
+            f'{len(path_msg.poses)} points.')
         self.export_waypoints_csv(path_msg)
 
     def export_waypoints_csv(self, path_msg: Path):
@@ -249,7 +249,7 @@ class PathSmootherNode(Node):
                 writer.writerow(
                     [i, pose.pose.position.x, pose.pose.position.y, yaw])
         self.get_logger().info(
-            f'Waypoints suavizados exportados a: {csv_path}')
+            f'Smoothed waypoints exported to: {csv_path}')
 
 
 def main(args=None):

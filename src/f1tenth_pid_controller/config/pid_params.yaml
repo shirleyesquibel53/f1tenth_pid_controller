@@ -1,81 +1,81 @@
 pid_controller_node:
   ros__parameters:
-    # ---------------- Fuente de la trayectoria ----------------
+    # ---------------- Trajectory source ----------------
     path_source: "csv"
-    # El launch sobrescribe este valor con <workspace>/waypoints/smoothed_path.csv.
-    # Solo se usa si se ejecuta el nodo suelto con `ros2 run`.
+    # The launch file overrides this value with <workspace>/waypoints/smoothed_path.csv.
+    # Only used when the node is run standalone with `ros2 run`.
     path_csv: "waypoints/smoothed_path.csv"
     path_topic: "/smoothed_path"
 
-    # ---------------- Frames y tópicos ----------------
+    # ---------------- Frames and topics ----------------
     map_frame: "map"
     vehicle_frame: "f1tenth_1"
     steering_topic: "/autodrive/f1tenth_1/steering_command"
     throttle_topic: "/autodrive/f1tenth_1/throttle_command"
 
-    # ---------------- Lazo de control ----------------
-    # 10 Hz: /ips publica a ~1.4 Hz, así que 20 Hz sólo reprocesaba datos
-    # viejos y gastaba CPU que agravaba el lag del simulador.
+    # ---------------- Control loop ----------------
+    # 10 Hz: /ips publishes at ~1.4 Hz, so 20 Hz only reprocessed old
+    # data and wasted CPU that worsened the simulator lag.
     control_frequency: 10.0
-    # Tolerancia de antigüedad del TF antes de cortar por seguridad.
+    # Maximum TF age tolerated before cutting out for safety.
     max_tf_age_sec: 1.5
     pose_fresh_window_sec: 0.05
 
-    # ---------------- Ley de dirección: Pure Pursuit ----------------
+    # ---------------- Steering law: Pure Pursuit ----------------
     use_pure_pursuit: true
     wheelbase_m: 0.33
-    # Subido de 0.7: con la pose llegando a ~1.4Hz, un lookahead corto
-    # hacia que el auto apuntara a un punto ya superado -> sobreviraje.
+    # Raised from 0.7: with the pose arriving at ~1.4Hz, a short lookahead
+    # made the car aim at a point it had already passed -> oversteer.
     min_lookahead_m: 1.3
     lookahead_speed_gain: 1.0
 
-    # Compensacion de latencia: proyecta la pose hacia adelante (modelo de
-    # bicicleta) para controlar sobre donde el auto ESTA, no donde estuvo.
-    # Si alguna vez produce comportamiento erratico, poner en false.
+    # Latency compensation: projects the pose forward (bicycle
+    # model) to control on where the car IS, not where it was.
+    # If it ever produces erratic behavior, set it to false.
     latency_compensation: true
     max_prediction_sec: 0.8
 
-    # Poses guardadas para estimar velocidad.
+    # Poses stored to estimate speed.
     speed_history_len: 8
-    # Ventana temporal del estimador de velocidad. v_est se calcula como
-    # desplazamiento/tiempo entre los extremos de esta ventana, no como
-    # dist/dt entre dos poses seguidas: con /ips irregular y ~2cm de ruido
-    # de posicion, el metodo anterior daba una banda de +-31% con el auto a
-    # velocidad constante, y ese ruido encendia y apagaba el throttle
-    # (avance a tirones). Con 1.5s la banda baja a +-14%.
-    # Subir a 2.0 si aun se ve ruidoso; bajar si reacciona muy lento.
+    # Time window of the speed estimator. v_est is computed as
+    # displacement/time between the endpoints of this window, not as
+    # dist/dt between two consecutive poses: with irregular /ips and ~2cm of
+    # position noise, the previous method gave a +-31% band with the car at
+    # constant speed, and that noise switched the throttle on and off
+    # (jerky motion). With 1.5s the band drops to +-14%.
+    # Raise to 2.0 if it still looks noisy; lower it if it reacts too slowly.
     speed_window_sec: 1.5
 
-    # ---------------- Cierre del circuito ----------------
-    # La ruta de Dijkstra termina en el goal, al otro lado de la pared
-    # virtual: quedaba un hueco de 1.31 m y un salto de rumbo de 52 grados
-    # donde el auto perdia el control. Con loop_path el nodo recorta la cola
-    # que se desvia hacia el goal e inserta un empalme suave, dejando la
-    # ruta como circuito continuo (indices circulares).
+    # ---------------- Circuit closing ----------------
+    # The Dijkstra path ends at the goal, on the other side of the virtual
+    # wall: there was a 1.31 m gap and a 52 degree heading jump
+    # where the car lost control. With loop_path the node trims the tail
+    # that deviates towards the goal and inserts a smooth bridge, turning the
+    # path into a continuous circuit (circular indices).
     loop_path: true
-    # "straight": union directa goal->start. En la pista real no existe la
-    # pared virtual (solo se dibujo en la imagen del mapa para forzar a
-    # Dijkstra a rodear el circuito), la pista es ancha y el auto gira lo
-    # suficiente. Ademas permite recortar la cola que se curva hacia el goal,
-    # eliminando el kink de curvatura alta que dejaba el suavizador ahi.
-    # "hermite": spline con tangentes continuas, si el hueco fuera mayor.
+    # "straight": direct goal->start joint. On the real track the virtual
+    # wall does not exist (it was only drawn on the map image to force
+    # Dijkstra around the circuit), the track is wide and the car turns
+    # sharply enough. It also allows trimming the tail that curves towards the goal,
+    # removing the high-curvature kink the smoother left there.
+    # "hermite": spline with continuous tangents, in case the gap were larger.
     loop_bridge_mode: "straight"
-    # Quiebre de rumbo maximo (rad) tolerado en las uniones del empalme.
-    # 0.44 rad = 25 grados. Sin este limite el algoritmo elegia un recorte
-    # con quiebre de 61 grados: la recta tiene curvatura interna 0, asi que
-    # la metrica anterior no veia el problema, y el auto zigzagueaba al
-    # entrar al empalme cerrando la vuelta.
+    # Maximum heading kink (rad) tolerated at the bridge joints.
+    # 0.44 rad = 25 degrees. Without this limit the algorithm picked a trim
+    # with a 61 degree kink: the straight line has zero internal curvature, so
+    # the previous metric did not see the problem, and the car zigzagged when
+    # entering the bridge while closing the lap.
     loop_max_kink_rad: 0.44
     loop_max_trim: 12
     loop_curvature_margin: 0.8
-    max_steering_angle_rad: 0.5236   # ~30 grados
-    # Bajado de 3.0: limita el latigazo cuando vuelve la pose tras un corte.
+    max_steering_angle_rad: 0.5236   # ~30 degrees
+    # Lowered from 3.0: limits the whip when the pose returns after an outage.
     max_steering_rate: 2.0
-    # Confirmado en pista: con -1.0 el lazo divergia monotonamente.
+    # Confirmed on track: with -1.0 the loop diverged monotonically.
     steering_sign: 1.0
     cross_track_sign: 1.0
 
-    # Ganancias del PID de dirección (sólo se usan si use_pure_pursuit=false).
+    # Steering PID gains (only used if use_pure_pursuit=false).
     kp_steer: 0.85
     ki_steer: 0.00
     kd_steer: 0.15
@@ -85,48 +85,48 @@ pid_controller_node:
     heading_weight_min: 0.3
     speed_epsilon: 1.2
 
-    # ---------------- Perfil de velocidad ----------------
-    # Configuración conservadora para la Prueba 1 (10 vueltas sin colisión).
-    # Para la Prueba 2 (vuelta rápida) subir base_speed de a 0.2 m/s y
-    # verificar en el log que v_est siga a la velocidad real.
+    # ---------------- Speed profile ----------------
+    # Conservative configuration for Test 1 (10 laps without collision).
+    # For Test 2 (fast lap) raise base_speed in 0.2 m/s steps and
+    # check in the log that v_est follows the actual speed.
     base_speed: 1.1
-    # Subido de 0.40: a esa velocidad el feedforward valia solo 0.064, tan
-    # bajo que cualquier correccion negativa del PID lo llevaba a 0.000 y el
-    # auto quedaba en punto muerto (probablemente ni vencia la friccion
-    # estatica). De ahi el ciclo de avanzar y detenerse. Con 0.70 el ff sube
-    # a 0.112 y queda margen para corregir sin cortar el empuje.
+    # Raised from 0.40: at that speed the feedforward was only 0.064, so
+    # low that any negative PID correction drove it to 0.000 and the
+    # car sat in neutral (it probably did not even overcome static
+    # friction). Hence the go-and-stop cycle. With 0.70 the ff rises
+    # to 0.112, leaving room to correct without cutting the thrust.
     min_speed: 0.80
-    # Con 6.0 y las curvaturas reales del circuito (0.4-1.5 en casi todo el
-    # trazado) v_target daba 0.18-0.31 y SIEMPRE se saturaba contra
-    # min_speed: la vuelta entera corria al minimo (74 s, media 0.39 m/s).
-    # Con 3.0 la velocidad objetivo vuelve a variar de forma util entre
-    # rectas y curvas.
+    # With 6.0 and the actual curvatures of the circuit (0.4-1.5 over almost the
+    # whole layout) v_target came out at 0.18-0.31 and ALWAYS saturated against
+    # min_speed: the whole lap ran at the minimum (74 s, average 0.39 m/s).
+    # With 3.0 the target speed varies usefully again between
+    # straights and curves.
     curvature_gain: 3.0
     lookahead_curvature_pts: 10
     speed_lookahead_m: 1.2
 
     # ---------------- Throttle: feedforward + PID ----------------
-    # Cuanto throttle hace falta por cada m/s deseado. El 0.23 anterior
-    # salio de medir throttle=1.0 -> 4.3 m/s con el estimador roto, y estaba
-    # inflado: con telemetria limpia thr~0.22 sostiene ~1.4 m/s en recta
-    # (~0.157). Con 0.23 el auto iba ~50% pasado en las rectas y llegaba
-    # sobre-acelerado a la curva siguiente -> serpenteo.
+    # How much throttle is needed per desired m/s. The previous 0.23
+    # came from measuring throttle=1.0 -> 4.3 m/s with the broken estimator, and was
+    # inflated: with clean telemetry thr~0.22 sustains ~1.4 m/s on a straight
+    # (~0.157). With 0.23 the car ran ~50% too fast on straights and arrived
+    # over-accelerated at the next curve -> weaving.
     throttle_feedforward_per_mps: 0.16
     kp_speed: 0.25
     ki_speed: 0.02
     kd_speed: 0.02
-    # TECHO DE SEGURIDAD: aunque la estimación de velocidad falle, el auto
-    # no puede embalarse más allá de ~1.9 m/s.
+    # SAFETY CEILING: even if the speed estimate fails, the car
+    # cannot run away beyond ~1.9 m/s.
     max_throttle: 0.45
     min_throttle: 0.0
     max_throttle_rate: 0.5
 
-    # ---------------- Anti-atasco / teletransporte ----------------
+    # ---------------- Anti-stall / teleportation ----------------
     stall_speed_threshold: 0.05
     stall_timeout: 3.0
     max_plausible_speed: 6.0
 
-    # ---------------- Conteo de vueltas ----------------
+    # ---------------- Lap counting ----------------
     lap_trigger_radius: 0.45
     lap_exit_radius_factor: 4.0
     min_lap_time: 8.0

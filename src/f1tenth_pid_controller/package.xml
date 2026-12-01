@@ -3,7 +3,7 @@
 <package format="3">
   <name>f1tenth_pid_controller</name>
   <version>1.0.0</version>
-  <description>Controlador PID de seguimiento de trayectoria para F1TENTH en AutoDRIVE (Parte 2 del proyecto).</description>
+  <description>PID trajectory tracking controller for F1TENTH in AutoDRIVE (Part 2 of the project).</description>
   <maintainer email="tu-correo@example.com">TODO: tu-nombre</maintainer>
   <license>MIT</license>
 

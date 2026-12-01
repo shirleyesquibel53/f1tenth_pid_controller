@@ -1,14 +1,14 @@
 """
-Monitor independiente (fuera de los nodos ROS2 del proyecto) para validar de
-forma objetiva y no interactiva si el vehículo choca y cuántas vueltas
-completa durante una corrida autónoma en AutoDRIVE.
+Standalone monitor (outside the project's ROS2 nodes) to check
+objectively and non-interactively whether the vehicle crashes and how many laps
+it completes during an autonomous run in AutoDRIVE.
 
-Se suscribe SOLO a /autodrive/f1tenth_1/ips (no depende de /map ni tf2, para
-ser un chequeo verdaderamente independiente de global_planner_node/
-pid_controller_node) y compara la posición real contra el mismo mapa inflado
-que usa el planificador (misma lógica de carga que pick_start_goal.py).
+It subscribes ONLY to /autodrive/f1tenth_1/ips (it does not depend on /map or tf2, so
+it is a truly independent check of global_planner_node/
+pid_controller_node) and compares the actual position against the same inflated map
+used by the planner (same loading logic as pick_start_goal.py).
 
-Uso:
+Usage:
     python3 scripts/collision_lap_monitor.py \
         --map-yaml src/f1tenth_global_planner/maps/F1tenth_Map_walled.yaml \
         --path-csv ~/f1tenth_waypoints/smoothed_path.csv \
@@ -40,7 +40,7 @@ def load_map_as_occupancy(yaml_path):
     image_path = os.path.join(yaml_dir, meta['image'])
     img = Image.open(image_path).convert('L')
     pgm_array = np.array(img)
-    ros_array = np.flipud(pgm_array)  # fila 0 = y mínima, igual que map_server
+    ros_array = np.flipud(pgm_array)  # row 0 = minimum y, same as map_server
     grid = np.full(ros_array.shape, -1, dtype=np.int8)
     grid[ros_array < 50] = 100
     grid[ros_array > 200] = 0
@@ -106,9 +106,9 @@ class CollisionLapMonitor(Node):
         self.n_samples = 0
         self.t0 = time.monotonic()
 
-        # Telemetría auxiliar (para poder imprimir velocidad/dirección
-        # exactamente en el momento de un choque, sin depender de
-        # correlacionar a mano con el log del nodo PID).
+        # Auxiliary telemetry (to print speed/steering
+        # exactly at the moment of a crash, without having to
+        # correlate it by hand with the PID node log).
         self.last_steering = 0.0
         self.last_throttle = 0.0
         self._last_xy = None
@@ -139,9 +139,9 @@ class CollisionLapMonitor(Node):
         now = time.monotonic()
         self.n_samples += 1
 
-        # Velocidad estimada entre muestras sucesivas de /ips (mismo
-        # criterio simple que pid_controller_node), solo para poder
-        # imprimirla junto al resto de la telemetría de choque.
+        # Speed estimated between successive /ips samples (same
+        # simple criterion as pid_controller_node), only so it can be
+        # printed together with the rest of the crash telemetry.
         if self._last_xy is not None and self._last_t is not None:
             dist = math.hypot(x - self._last_xy[0], y - self._last_xy[1])
             dt = now - self._last_t
@@ -162,7 +162,7 @@ class CollisionLapMonitor(Node):
             self.collision_events.append((now - self.t0, x, y, clearance))
             self.collided = True
             self.get_logger().warn(
-                f'*** FUERA DEL MAPA *** @ t={now - self.t0:.1f}s '
+                f'*** OUT OF MAP *** @ t={now - self.t0:.1f}s '
                 f'x={x:.3f} y={y:.3f} | {telemetry}')
         else:
             clearance = float(self.clearance_m[gy, gx])
@@ -177,14 +177,14 @@ class CollisionLapMonitor(Node):
                     self.collided = True
                     self.collision_events.append((now - self.t0, x, y, clearance))
                     self.get_logger().warn(
-                        f'*** COLISIÓN *** @ t={now - self.t0:.1f}s '
+                        f'*** COLLISION *** @ t={now - self.t0:.1f}s '
                         f'x={x:.3f} y={y:.3f} clearance={clearance:.3f}m | {telemetry}')
             else:
                 self.consecutive_collision_hits = 0
                 if clearance <= self.args.warn_radius:
                     self.warn_events += 1
                     self.get_logger().info(
-                        f'cuasi-choque @ t={now - self.t0:.1f}s '
+                        f'near-miss @ t={now - self.t0:.1f}s '
                         f'x={x:.3f} y={y:.3f} clearance={clearance:.3f}m | {telemetry}')
 
         self._update_lap_tracking(x, y, now)
@@ -206,7 +206,7 @@ class CollisionLapMonitor(Node):
                     self.lap_count += 1
                     self.lap_times.append(elapsed)
                     self.get_logger().info(
-                        f'Vuelta {self.lap_count} (monitor) | tiempo: {elapsed:.3f}s')
+                        f'Lap {self.lap_count} (monitor) | time: {elapsed:.3f}s')
                     self.lap_start_t = now
                     self.away_from_start = False
 
@@ -217,7 +217,7 @@ def cross_check_pid_log(pid_log_path):
     laps = []
     with open(pid_log_path, 'r', errors='ignore') as f:
         for line in f:
-            if 'Vuelta' in line and 'completada' in line:
+            if 'Lap' in line and 'completed' in line:
                 laps.append(line.strip())
     return laps
 
@@ -232,26 +232,26 @@ def main():
     parser.add_argument('--collision-radius', type=float, default=0.14)
     parser.add_argument('--warn-radius', type=float, default=0.24)
     parser.add_argument('--debounce', type=int, default=2,
-                         help='Lecturas consecutivas ocupadas antes de declarar colisión')
+                         help='Consecutive occupied readings before declaring a collision')
     parser.add_argument('--lap-trigger-radius', type=float, default=0.45)
     parser.add_argument('--lap-exit-radius-factor', type=float, default=4.0)
     parser.add_argument('--min-lap-time', type=float, default=8.0)
     parser.add_argument('--duration', type=float, default=45.0,
-                         help='Segundos de monitoreo; 0 = indefinido (hasta Ctrl+C)')
+                         help='Monitoring seconds; 0 = indefinite (until Ctrl+C)')
     parser.add_argument('--log-csv', default=None,
-                         help='Si se da, agrega una fila-resumen a este CSV')
+                         help='If given, append a summary row to this CSV')
     parser.add_argument('--pid-log', default=None,
-                         help='Log de pid_controller_node, para comparar el conteo de vueltas')
+                         help='pid_controller_node log, to compare the lap count')
     parser.add_argument('--tag', default='',
-                         help='Etiqueta libre (ej. ganancias usadas) para el log CSV')
+                         help='Free-form tag (e.g. gains used) for the CSV log')
     args = parser.parse_args()
 
     rclpy.init()
     node = CollisionLapMonitor(args)
 
-    print(f'Monitoreando {args.ips_topic} por '
-          f'{"tiempo indefinido" if args.duration <= 0 else f"{args.duration:.0f}s"}... '
-          f'(Ctrl+C para detener antes)')
+    print(f'Monitoring {args.ips_topic} for '
+          f'{"an indefinite time" if args.duration <= 0 else f"{args.duration:.0f}s"}... '
+          f'(Ctrl+C to stop earlier)')
 
     start = time.monotonic()
     try:
@@ -265,33 +265,33 @@ def main():
     rclpy.shutdown()
 
     min_clear_str = (f'{node.min_clearance:.3f}m @ t={node.min_clearance_t:.1f}s '
-                      f'xy={node.min_clearance_xy}') if node.min_clearance_xy else 'sin datos'
+                      f'xy={node.min_clearance_xy}') if node.min_clearance_xy else 'no data'
 
-    print('\n=== VEREDICTO ===')
-    print(f'duración: {elapsed:.1f} s | muestras ips recibidas: {node.n_samples}')
-    print(f'colisión: {"SI" if node.collided else "NO"} '
-          f'({len(node.collision_events)} eventos, debounce={args.debounce})')
-    print(f'clearance mínimo observado: {min_clear_str}')
-    print(f'cuasi-choques (<{args.warn_radius}m): {node.warn_events}')
-    print(f'vueltas completadas (monitor): {node.lap_count}')
-    print(f'tiempos de vuelta (monitor): '
+    print('\n=== VERDICT ===')
+    print(f'duration: {elapsed:.1f} s | ips samples received: {node.n_samples}')
+    print(f'collision: {"YES" if node.collided else "NO"} '
+          f'({len(node.collision_events)} events, debounce={args.debounce})')
+    print(f'minimum clearance observed: {min_clear_str}')
+    print(f'near-misses (<{args.warn_radius}m): {node.warn_events}')
+    print(f'laps completed (monitor): {node.lap_count}')
+    print(f'lap times (monitor): '
           f'{[round(t, 3) for t in node.lap_times]}')
 
     pid_laps = cross_check_pid_log(args.pid_log)
     if args.pid_log:
-        print(f'\nLíneas de vuelta en log del nodo PID ({args.pid_log}):')
+        print(f'\nLap lines in the PID node log ({args.pid_log}):')
         if pid_laps:
             for line in pid_laps:
                 print(f'  {line}')
             if len(pid_laps) != node.lap_count:
-                print(f'  *** DISCREPANCIA: monitor={node.lap_count} vs '
-                      f'nodo PID={len(pid_laps)} — investigar ***')
+                print(f'  *** MISMATCH: monitor={node.lap_count} vs '
+                      f'PID node={len(pid_laps)} — investigate ***')
         else:
-            print('  (sin líneas de vuelta encontradas)')
+            print('  (no lap lines found)')
 
     if node.n_samples == 0:
-        print('\n*** ADVERTENCIA: no se recibió ningún mensaje de IPS. '
-              'Verifica que el simulador/bridge estén conectados. ***')
+        print('\n*** WARNING: no IPS message was received. '
+              'Check that the simulator/bridge are connected. ***')
 
     if args.log_csv:
         log_path = os.path.expanduser(args.log_csv)
@@ -312,7 +312,7 @@ def main():
                 ';'.join(f'{t:.3f}' for t in node.lap_times),
                 len(pid_laps),
             ])
-        print(f'\nResumen agregado a {log_path}')
+        print(f'\nSummary appended to {log_path}')
 
 
 if __name__ == '__main__':

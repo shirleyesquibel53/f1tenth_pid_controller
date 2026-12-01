@@ -8,15 +8,15 @@ from launch_ros.actions import Node
 
 
 def _default_waypoints_dir():
-    """Resuelve dónde leer/guardar los waypoints generados.
+    """Resolve where to read/save the generated waypoints.
 
-    Orden de resolución:
-      1. F1TENTH_WAYPOINTS_DIR, si está definida (permite forzar la ruta).
-      2. ~/f1tenth-dijkstra-global-planner/waypoints — la carpeta del
-         repositorio del planificador, para que el CSV quede versionado
-         junto al código que lo genera.
-      3. <raíz del workspace colcon>/waypoints, si la anterior no existe.
-      4. ~/f1tenth_waypoints como último recurso.
+    Resolution order:
+      1. F1TENTH_WAYPOINTS_DIR, if defined (allows forcing the path).
+      2. ~/f1tenth-dijkstra-global-planner/waypoints — the planner's
+         repository folder, so that the CSV is versioned
+         together with the code that generates it.
+      3. <colcon workspace root>/waypoints, if the previous one does not exist.
+      4. ~/f1tenth_waypoints as a last resort.
     """
     env_dir = os.environ.get('F1TENTH_WAYPOINTS_DIR')
     if env_dir:
@@ -26,8 +26,8 @@ def _default_waypoints_dir():
     if os.path.isdir(os.path.dirname(repo_dir)):
         return repo_dir
 
-    # COLCON_PREFIX_PATH apunta a <workspace>/install, así que su directorio
-    # padre es la raíz del workspace (donde viven src/ y waypoints/).
+    # COLCON_PREFIX_PATH points to <workspace>/install, so its parent
+    # directory is the workspace root (where src/ and waypoints/ live).
     prefix_path = os.environ.get('COLCON_PREFIX_PATH', '')
     for prefix in prefix_path.split(os.pathsep):
         if not prefix:
@@ -49,9 +49,9 @@ def generate_launch_description():
         'waypoints_csv_path',
         default_value=default_csv,
         description=(
-            'Ruta del CSV de waypoints suavizados. Por defecto se guarda en '
-            'la carpeta waypoints/ del workspace para que quede versionada '
-            'junto al repositorio.'),
+            'Path of the smoothed waypoints CSV. By default it is saved in '
+            'the workspace waypoints/ folder so that it is versioned '
+            'together with the repository.'),
     )
 
     map_server_node = Node(
